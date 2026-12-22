@@ -1,0 +1,44 @@
+.reader-error-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: flex-start;
+  width: 100%;
+  padding: 1rem 1.25rem;
+  background: var(--reader-danger-surface);
+  border: 1px solid color-mix(in srgb, var(--reader-danger) 45%, transparent);
+  border-radius: var(--reader-radius-lg);
+}
+
+.reader-error-banner__message {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--reader-danger-text);
+  overflow-wrap: anywhere;
+}
+
+.reader-error-banner__message:focus-visible {
+  outline: 3px solid var(--reader-focus);
+  outline-offset: 2px;
+}
+
+.reader-error-banner__retry {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--reader-text);
+  cursor: pointer;
+  background: var(--reader-surface);
+  border: 1px solid var(--reader-border-strong);
+  border-radius: var(--reader-radius-md);
+}
+
+.reader-error-banner__retry:focus-visible {
+  outline: 3px solid var(--reader-focus);
+  outline-offset: 2px;
+}
+
+.reader-error-banner__retry:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}

@@ -1,0 +1,28 @@
+{
+  "name": "@confidentscan/medical-parser",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "predev": "npm run sync:ocr",
+    "build": "npm run typecheck && vite build",
+    "prebuild": "npm run sync:ocr",
+    "build:ocr-tooling": "vite build --config vite.tooling.config.ts",
+    "preview": "vite preview",
+    "sync:ocr": "node ../../scripts/sync-ocr-assets.mjs --app medical-parser",
+    "verify:ocr-assets": "node ../../scripts/verify-ocr-assets.mjs --app medical-parser",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "@confidentscan/image-processing": "0.1.0",
+    "@confidentscan/ocr-core": "0.1.0",
+    "@confidentscan/text-layout": "0.1.0",
+    "fflate": "^0.8.2",
+    "onnxruntime-web": "1.31.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tesseract.js": "7.0.0",
+    "xlsx": "npm:xlsx-js-style@1.2.0"
+  }
+}

@@ -1,0 +1,1606 @@
+# CI/CD Serverless OCR Web Application в SourceCraft.
+#
+# Рабочие процессы:
+#   * `ci`      — проверки качества кода -> две независимые OCI-сборки
+#                 (Medical Parser и OCR Reader) с target-specific проверкой
+#                 образа без публикации;
+#   * `release` — проверки качества -> сборка и публикация образа Medical
+#                 Parser в OCI-реестр. Запускается только по тегу `v*`.
+#   * `release-ocr-reader` — проверки качества -> сборка и публикация образа
+#                 OCR Reader в собственный OCI-реестр. Запускается только по
+#                 тегу `ocr-reader-v*`.
+#   * `deploy-production` — доставка выбранного тега образа на VDS по SSH.
+#                 Запускается только механизмом деплоя SourceCraft в
+#                 окружении `production`.
+#   * `deploy-confidentscan-production` — независимая доставка образа OCR Reader
+#                 на VDS по SSH. Запускается только механизмом деплоя
+#                 SourceCraft в отдельном окружении `confidentscan-production` и
+#                 не зависит от образа Medical Parser.
+#   * `deploy-branch` — ручной запуск: сборка образа из указанной ветки,
+#                 публикация под тегом `branch-<name>` и доставка на VDS тем
+#                 же путём, что и `deploy-production`.
+#   * `deploy-ocr-reader-branch` — ручной аналог `deploy-branch` для OCR
+#                 Reader: сборка ветки, публикация в репозиторий Reader и
+#                 доставка в окружение `confidentscan-production`.
+#   * `rollback-confidentscan-production` — ручной откат OCR Reader на явный тег
+#                 в окружении `confidentscan-production`.
+#   * `provision-ocr-reader-vds` — ручной провижининг VDS для второго stack
+#                 OCR Reader (профиль `reader`).
+#   * `image-cleanup-ocr-reader` — плановая очистка локальных образов Reader.
+#   * `sync-to-github` — зеркалирование ветки/тега в связанный GitHub-репозиторий.
+#                 Запускается по push в основную ветку и по push релизных
+#                 тегов `v*` и `ocr-reader-v*`; коммит с `[skip-sync]` в
+#                 заголовке синхронизацию пропускает.
+#   * `ocr-dump` — публикация распознанных значений OCR и диагностических
+#                 данных прогонов как артефактов workflow. Запускается
+#                 только вручную; существующий `ocr-regression` при этом не
+#                 затрагивается.
+#
+# Публикация образа намеренно не выполняется из PR: триггеры `release` и
+# `release-ocr-reader` — только push релизных тегов, поэтому из
+# pull_request-сборки ни один образ в реестр попасть не может.
+
+on:
+  pull_request:
+    - workflows: [ci]
+      filter:
+        source_branches: ["**"]
+        target_branches: [main]
+        paths:
+          - "apps/medical-parser/src/**"
+          - "apps/medical-parser/scripts/**"
+          - "apps/medical-parser/public/**"
+          - "apps/medical-parser/index.html"
+          - "apps/medical-parser/vite.config.ts"
+          - "apps/medical-parser/tsconfig.json"
+          - "apps/medical-parser/package.json"
+          - "apps/ocr-reader/**"
+          - "packages/**"
+          - "tests/**"
+          - "scripts/**"
+          - "infra/**"
+          - "package.json"
+          - "package-lock.json"
+          - "vite.config.ts"
+          - "tsconfig.json"
+          - "tsconfig.node.json"
+          - "eslint.config.js"
+          - "Dockerfile"
+          - ".dockerignore"
+          - "nginx.conf"
+          - "nginx.ocr-reader.conf"
+          - "compose.yaml"
+          - ".sourcecraft/ci.yaml"
+
+  push:
+    - workflows: [ci]
+      filter:
+        branches: [main]
+    - workflows: [release]
+      filter:
+        tags: ["v*"]
+    - workflows: [release-ocr-reader]
+      filter:
+        tags: ["ocr-reader-v*"]
+    # Зеркалирование в GitHub: основная ветка `main` и релизные теги
+    # `v*`/`ocr-reader-v*`. Значение `GITHUB_REPO` и секрет `GITHUB_TOKEN`
+    # заданы в самом workflow.
+    - workflows: [sync-to-github]
+      filter:
+        branches: [main]
+    - workflows: [sync-to-github]
+      filter:
+        tags: ["v*"]
+    - workflows: [sync-to-github]
+      filter:
+        tags: ["ocr-reader-v*"]
+
+  # Плановая очистка локальных образов на VDS. Запускается раз в неделю;
+  # окно хранения задаётся переменной RETENTION_DAYS в workflow.
+  schedule:
+    - cron: "0 4 * * 0"
+      workflows: [image-cleanup]
+    # Очистка образов второго stack (OCR Reader) идёт отдельным расписанием в
+    # своём окружении и своём каталоге, поэтому не зависит от медицинской
+    # установки. Окно хранения также задаётся переменной RETENTION_DAYS.
+    - cron: "30 4 * * 0"
+      workflows: [image-cleanup-ocr-reader]
+
+env:
+  CI: "true"
+  # Идентификатор Container Registry (часть пути после хоста `cr.yandex/`).
+  # Значение не коммитится в конфигурацию CI: идентификатор хранится только в
+  # секрете репозитория `REGISTRY_ID`. Имена образов выводятся из него, поэтому
+  # смена реестра сводится к правке одного секрета.
+  REGISTRY_ID: ${{ secrets.REGISTRY_ID }}
+  # Полное имя образа без тега. Должно совпадать с путём по умолчанию в
+  # `compose.yaml` и со значением `IMAGE_NAME` в `.env` на VDS.
+  IMAGE_NAME: cr.yandex/${{ env.REGISTRY_ID }}/confidentscan-ocr
+  # Полное имя образа OCR Reader без тега. Собственный репозиторий реестра:
+  # релиз Reader публикуется независимо от Medical Parser и никогда не
+  # переиспользует его репозиторий.
+  OCR_READER_IMAGE_NAME: cr.yandex/${{ env.REGISTRY_ID }}/ocr-reader
+
+# Сервисное подключение к Yandex Cloud. Даёт доступ к короткоживущему
+# IAM-токену без хранения долгоживущих ключей в секретах репозитория.
+# Сервисное подключение с указанным именем создаётся в настройках организации
+# или репозитория SourceCraft.
+tokens:
+  # Имя токена. Используется в блоке env кубиков.
+  SERVICE_CONNECTION:
+    # Имя сервисного подключения к Yandex Cloud.
+    service_connection: default-service-connection-2
+    # Область запроса доступа: repo — только этот репозиторий.
+    scope: repo
+
+# Глобальные переиспользуемые кубики. Их подключают через `uses`, чтобы задания
+# качества и сборки не расходились между рабочими процессами.
+#
+# Базовые образы всех кубиков закреплены по digest: получение манифеста
+# базового образа из Docker Hub — самая чувствительная к сети операция, а
+# фиксированный digest убирает разрешение плавающего тега. Сетевые кубики
+# дополнительно помечены `retry`, чтобы транзиентный таймаут (например, при
+# запросе auth-токена Docker Hub) не приводил к падению задания.
+cubes:
+  - name: node-install
+    image: docker.io/library/node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+    retry: 2
+    script:
+      - npm ci
+
+  - name: node-lint
+    image: docker.io/library/node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+    script:
+      - npm run lint
+
+  - name: node-typecheck
+    image: docker.io/library/node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+    script:
+      - npm run typecheck
+
+  - name: node-test
+    image: docker.io/library/node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+    script:
+      - npm test
+
+  # Подготовка моделей PaddleOCR перед production-сборкой. Модели — крупные
+  # бинарники и в Git не коммитятся (`.gitignore`), поэтому их нужно получить
+  # в CI до `docker build`. Кубик использует тот же воспроизводимый механизм
+  # подготовки, что и локальная разработка: `convert.py` скачивает готовые
+  # ONNX-экспорты PP-OCRv5 и словарь из RapidOCR (ModelScope) и проверяет
+  # SHA-256 и размер каждого артефакта, складывая их в `models/paddleocr/`.
+  # Тот же набор закреплённых источников всегда даёт одинаковый набор ассетов,
+  # поэтому результат воспроизводим. Кубик не публикует артефактов: модели
+  # передаются следующим кубикам задания через общий воркер и попадают в
+  # контекст `docker build`.
+  - name: paddleocr-models
+    image: docker.io/library/python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+    # Повторный запуск кубика при нестабильных сетевых операциях: установка
+    # wheel-ов PaddlePaddle/Paddle2ONNX и скачивание закреплённых архивов
+    # моделей идут во внешнюю сеть и изредка обрываются.
+    retry: 2
+    script:
+      # Скрипту нужен только Python со стандартной библиотекой: модели не
+      # конвертируются локально (PP-OCRv5 выложен под PaddlePaddle 3.x в формате
+      # PIR, который закреплённый `paddle2onnx` не разбирает), а скачиваются
+      # готовыми ONNX-файлами и проверяются по SHA-256.
+      - python3 scripts/paddleocr-to-onnx/convert.py --output-dir models/paddleocr
+
+  # Провижининг VDS по SSH для рабочего процесса `provision-vds`. Приватный
+  # ключ, идемпотентный прогон `infra/provision/provision.sh` и сбор
+  # результатов в `provision-report/` выполняет `infra/provision/remote-provision.sh`
+  # (запускается как отдельный файл, поэтому не зависит от обработки длинных
+  # inline-скриптов). Секреты приходят переменными окружения задания.
+  - name: remote-provision
+    image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+    # Повторный запуск кубика при нестабильных сетевых операциях.
+    retry: 2
+    script:
+      - sh infra/provision/remote-provision.sh
+    # В артефакт попадают только результаты проверок подготовки (версии,
+    # статусы, права каталогов). Содержимое каталога тестовых данных не
+    # собирается, поэтому медицинские значения в публичный артефакт не утекают.
+    artifacts:
+      paths:
+        - provision-report/
+
+workflows:
+  ci:
+    settings:
+      max_cube_duration: 15m
+    tasks:
+      - name: quality
+        cubes:
+          - name: install
+            uses: node-install
+          - name: lint
+            uses: node-lint
+          - name: typecheck
+            uses: node-typecheck
+          - name: unit-tests
+            uses: node-test
+
+      # Две независимые OCI-сборки. Каждая запускается своим заданием после
+      # общего `quality` и сама готовит PaddleOCR-модели в собственном
+      # контексте сборки: задания не полагаются на общий Docker-демон или
+      # общую файловую систему, если их общий характер не гарантирован.
+      # Сборка идёт явным `--target`, поэтому задание Medical Parser не может
+      # случайно собрать Reader и наоборот. Любой провал сборки или проверки
+      # (в том числе отсутствие или подмена OCR-ассета) делает CI красным.
+      - name: build-medical-parser
+        needs: [quality]
+        # Production-образ обязан содержать PaddleOCR assets. Кубик
+        # `paddleocr-models` готовит модели, а сборка и проверка образа идут с
+        # OCR_ASSETS_REQUIRE_PADDLEOCR=1: отсутствие модели, словаря или
+        # runtime-файла ONNX Runtime останавливает сборку, а не публикует
+        # неполный образ.
+        env:
+          OCR_ASSETS_REQUIRE_PADDLEOCR: "1"
+        cubes:
+          - name: paddleocr-models
+            uses: paddleocr-models
+          # Хостовые кубики `node-install`/`node-build` здесь намеренно не
+          # запускаются: многоэтапный Dockerfile сам выполняет `npm ci` и
+          # `npm run build` в своём контексте, а `.dockerignore` исключает
+          # node_modules/dist/tests. Повторная host-сборка не влияла бы на
+          # образ и только тратила бы минуты сборки.
+          - name: docker-build
+            retry: 2
+            script:
+              - >-
+                docker build
+                --target production
+                --build-arg "VITE_APP_COMMIT=${SOURCECRAFT_COMMIT_SHORT_SHA}"
+                --build-arg "OCR_ASSETS_REQUIRE_PADDLEOCR=1"
+                --tag "$IMAGE_NAME:sha-${SOURCECRAFT_COMMIT_SHORT_SHA}"
+                .
+          # Проверка содержимого собранного образа: недостаточно проверить
+          # dist/ на хосте, нужно убедиться, что обязательные ассеты реально
+          # попали в образ, который раздаёт nginx, и что это именно образ
+          # Medical Parser, а не Reader.
+          - name: verify-image
+            env:
+              OCR_IMAGE_APP: medical-parser
+            script:
+              - >-
+                sh scripts/verify-ocr-image.sh
+                "$IMAGE_NAME:sha-${SOURCECRAFT_COMMIT_SHORT_SHA}"
+          # Проверка запуска контейнера и статической HTTP-доставки: nginx
+          # должен отдавать `/healthz`, `/` и репрезентативные OCR-ассеты с
+          # корректными MIME-типами. OCR в браузере в этом эпике не
+          # выполняется.
+          - name: verify-image-http
+            env:
+              OCR_IMAGE_APP: medical-parser
+            script:
+              - >-
+                sh scripts/verify-ocr-image-http.sh
+                "$IMAGE_NAME:sha-${SOURCECRAFT_COMMIT_SHORT_SHA}"
+
+      - name: build-ocr-reader
+        needs: [quality]
+        env:
+          OCR_ASSETS_REQUIRE_PADDLEOCR: "1"
+        cubes:
+          # Модели готовятся в контексте именно этого задания: отдельный
+          # изолированный job не должен зависеть от контекста сборки Medical
+          # Parser.
+          - name: paddleocr-models
+            uses: paddleocr-models
+          - name: docker-build
+            retry: 2
+            script:
+              - >-
+                docker build
+                --target confidentscan-production
+                --build-arg "VITE_APP_COMMIT=${SOURCECRAFT_COMMIT_SHORT_SHA}"
+                --build-arg "OCR_ASSETS_REQUIRE_PADDLEOCR=1"
+                --tag "$OCR_READER_IMAGE_NAME:sha-${SOURCECRAFT_COMMIT_SHORT_SHA}"
+                .
+          - name: verify-image
+            env:
+              OCR_IMAGE_APP: ocr-reader
+            script:
+              - >-
+                sh scripts/verify-ocr-image.sh
+                "$OCR_READER_IMAGE_NAME:sha-${SOURCECRAFT_COMMIT_SHORT_SHA}"
+          - name: verify-image-http
+            env:
+              OCR_IMAGE_APP: ocr-reader
+            script:
+              - >-
+                sh scripts/verify-ocr-image-http.sh
+                "$OCR_READER_IMAGE_NAME:sha-${SOURCECRAFT_COMMIT_SHORT_SHA}"
+
+  release:
+    settings:
+      max_cube_duration: 30m
+    tasks:
+      # Полный набор проверок качества переиспользует те же кубики, что и `ci`,
+      # чтобы `release` не расходился с обычной проверкой ветки.
+      - name: quality
+        cubes:
+          - name: install
+            uses: node-install
+          - name: lint
+            uses: node-lint
+          - name: typecheck
+            uses: node-typecheck
+          - name: unit-tests
+            uses: node-test
+
+      - name: publish
+        needs: [quality]
+        # Сборка и публикация выполняются с обязательным наличием PaddleOCR
+        # assets: кубик `paddleocr-models` готовит модели, `docker build` идёт с
+        # OCR_ASSETS_REQUIRE_PADDLEOCR=1, а проверка образа выполняется до
+        # `docker push`.
+        env:
+          OCR_ASSETS_REQUIRE_PADDLEOCR: "1"
+        cubes:
+          # Модели PaddleOCR нужны в контексте сборки: многоэтапный Dockerfile
+          # конвертацию не выполняет (у сборочного песочницы нет сети до
+          # закреплённого хоста моделей), поэтому кубик готовит их заранее.
+          - name: paddleocr-models
+            uses: paddleocr-models
+          # Сборка и публикация выполняются в одном задании: Docker-образ
+          # передаётся между заданиями только через реестр, а между кубиками
+          # одного задания — через общий Docker-демон. Промежуточные кубики
+          # node-install/node-build здесь не нужны: многоэтапный Dockerfile
+          # сам выполняет `npm ci` и `npm run build`, а `.dockerignore`
+          # исключает node_modules, dist и tests, поэтому результаты сборки на
+          # хосте в образ не попадают.
+          - name: docker-build
+            retry: 2
+            script:
+              # RELEASE_TAG — имя тега без префикса refs/tags/, APP_VERSION —
+              # версия без ведущей `v`, которая попадает в bundle интерфейса.
+              - RELEASE_TAG="${SOURCECRAFT_COMMIT_REF_NAME##*/}"
+              - APP_VERSION="${RELEASE_TAG#v}"
+              - >-
+                docker build
+                --target production
+                --build-arg "VITE_APP_VERSION=${APP_VERSION}"
+                --build-arg "VITE_APP_COMMIT=${SOURCECRAFT_COMMIT_SHORT_SHA}"
+                --build-arg "OCR_ASSETS_REQUIRE_PADDLEOCR=1"
+                --tag "$IMAGE_NAME:sha-${SOURCECRAFT_COMMIT_SHORT_SHA}"
+                --tag "$IMAGE_NAME:${RELEASE_TAG}"
+                --tag "$IMAGE_NAME:latest"
+                .
+          # Проверка содержимого образа до публикации: если обязательный ассет
+          # отсутствует, образ в реестр не попадает.
+          - name: verify-image
+            env:
+              OCR_IMAGE_APP: medical-parser
+            script:
+              - RELEASE_TAG="${SOURCECRAFT_COMMIT_REF_NAME##*/}"
+              - sh scripts/verify-ocr-image.sh "$IMAGE_NAME:${RELEASE_TAG}"
+          # Проверка запуска контейнера и статической HTTP-доставки до
+          # публикации: `/healthz`, `/` и репрезентативные OCR-ассеты должны
+          # отдаваться с корректными MIME-типами.
+          - name: verify-image-http
+            env:
+              OCR_IMAGE_APP: medical-parser
+            script:
+              - RELEASE_TAG="${SOURCECRAFT_COMMIT_REF_NAME##*/}"
+              - sh scripts/verify-ocr-image-http.sh "$IMAGE_NAME:${RELEASE_TAG}"
+          # Кубик обменивает токен SourceCraft на короткоживущий IAM-токен
+          # Yandex Cloud и сохраняет его в переменную IAM_TOKEN в блоке outputs.
+          # Образ закреплён по digest (у него нет версионированных тегов),
+          # чтобы релиз был воспроизводимым и не зависел от изменения `latest`.
+          - name: get-iam-token
+            env:
+              ID_TOKEN: ${{ tokens.SERVICE_CONNECTION.id_token }}
+              YC_SA_ID: ${{ tokens.SERVICE_CONNECTION.service_account_id }}
+            image: cr.yandex/sourcecraft/yc-iam@sha256:b3c89d9c545feded7a335d3afa87011efb130fbd5fd6a762f8db2e111015496b
+            retry: 2
+          - name: docker-push
+            env:
+              IAM_TOKEN: ${{ cubes.get-iam-token.outputs.IAM_TOKEN }}
+            retry: 2
+            script:
+              # В Container Registry вход выполняется под пользователем `iam`
+              # с короткоживущим IAM-токеном. Хост реестра выводится из
+              # IMAGE_NAME, поэтому смена реестра сводится к правке одной
+              # переменной. Токен подаётся через stdin, чтобы он не попал в
+              # аргументы процесса и логи.
+              - RELEASE_TAG="${SOURCECRAFT_COMMIT_REF_NAME##*/}"
+              - echo "$IAM_TOKEN" | docker login "${IMAGE_NAME%%/*}" --username iam --password-stdin
+              - docker push "$IMAGE_NAME:sha-${SOURCECRAFT_COMMIT_SHORT_SHA}"
+              - docker push "$IMAGE_NAME:${RELEASE_TAG}"
+              - docker push "$IMAGE_NAME:latest"
+              # Фиксируем digest опубликованного образа в логе запуска, чтобы
+              # деплой можно было привязать к неизменяемому артефакту.
+              - docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE_NAME:${RELEASE_TAG}"
+
+  # Публикация образа OCR Reader. Запускается только по push тега
+  # `ocr-reader-v*` (см. блок `on`) и публикует исключительно образ Reader в
+  # его собственный OCI-репозиторий. Medical Parser и его репозиторий здесь не
+  # затрагиваются. Порядок этапов: quality -> models -> build -> verify ->
+  # IAM login -> push; неполный или чужой образ до реестра не доходит.
+  release-ocr-reader:
+    settings:
+      max_cube_duration: 30m
+    tasks:
+      # Тот же набор проверок качества, что и в `ci`/`release`.
+      - name: quality
+        cubes:
+          - name: install
+            uses: node-install
+          - name: lint
+            uses: node-lint
+          - name: typecheck
+            uses: node-typecheck
+          - name: unit-tests
+            uses: node-test
+
+      - name: publish
+        needs: [quality]
+        env:
+          OCR_ASSETS_REQUIRE_PADDLEOCR: "1"
+        cubes:
+          # Модели PaddleOCR готовит тот же кубик, что и в `ci`: многоэтапный
+          # Dockerfile конвертацию не выполняет.
+          - name: paddleocr-models
+            uses: paddleocr-models
+          - name: docker-build
+            retry: 2
+            script:
+              # RELEASE_TAG — Git-тег без префикса refs/tags/
+              # (`ocr-reader-vX.Y.Z`). Версия проверяется строго: некорректный
+              # тег останавливает задание до сборки, поэтому публикация
+              # невозможна. OCI-тег релиза — `vX.Y.Z`, а `VITE_APP_VERSION` —
+              # `X.Y.Z` без ведущей `v`.
+              - RELEASE_TAG="${SOURCECRAFT_COMMIT_REF_NAME##*/}"
+              - >-
+                echo "$RELEASE_TAG" | grep -Eq '^ocr-reader-v[0-9]+\.[0-9]+\.[0-9]+$'
+                || { echo "release-ocr-reader: invalid release tag '$RELEASE_TAG'" >&2; exit 1; }
+              - VERSION="${RELEASE_TAG#ocr-reader-v}"
+              - OCI_TAG="v${VERSION}"
+              - >-
+                docker build
+                --target confidentscan-production
+                --build-arg "VITE_APP_VERSION=${VERSION}"
+                --build-arg "VITE_APP_COMMIT=${SOURCECRAFT_COMMIT_SHORT_SHA}"
+                --build-arg "OCR_ASSETS_REQUIRE_PADDLEOCR=1"
+                --tag "$OCR_READER_IMAGE_NAME:sha-${SOURCECRAFT_COMMIT_SHORT_SHA}"
+                --tag "$OCR_READER_IMAGE_NAME:${OCI_TAG}"
+                --tag "$OCR_READER_IMAGE_NAME:latest"
+                .
+          # Проверка именно полученного образа Reader до публикации: файлы и
+          # идентичность образа (заголовок entry point) и статическая
+          # HTTP-доставка. Неполный или подменённый образ в реестр не попадает.
+          - name: verify-image
+            env:
+              OCR_IMAGE_APP: ocr-reader
+            script:
+              - RELEASE_TAG="${SOURCECRAFT_COMMIT_REF_NAME##*/}"
+              - OCI_TAG="v${RELEASE_TAG#ocr-reader-v}"
+              - sh scripts/verify-ocr-image.sh "$OCR_READER_IMAGE_NAME:$OCI_TAG"
+          - name: verify-image-http
+            env:
+              OCR_IMAGE_APP: ocr-reader
+            script:
+              - RELEASE_TAG="${SOURCECRAFT_COMMIT_REF_NAME##*/}"
+              - OCI_TAG="v${RELEASE_TAG#ocr-reader-v}"
+              - sh scripts/verify-ocr-image-http.sh "$OCR_READER_IMAGE_NAME:$OCI_TAG"
+          # Тот же обмен токена SourceCraft на короткоживущий IAM-токен
+          # Yandex Cloud, что и в `release`/`deploy-branch`.
+          - name: get-iam-token
+            env:
+              ID_TOKEN: ${{ tokens.SERVICE_CONNECTION.id_token }}
+              YC_SA_ID: ${{ tokens.SERVICE_CONNECTION.service_account_id }}
+            image: cr.yandex/sourcecraft/yc-iam@sha256:b3c89d9c545feded7a335d3afa87011efb130fbd5fd6a762f8db2e111015496b
+            retry: 2
+          - name: docker-push
+            env:
+              IAM_TOKEN: ${{ cubes.get-iam-token.outputs.IAM_TOKEN }}
+            retry: 2
+            script:
+              # Вход выполняется под пользователем `iam`; хост реестра выводится
+              # из OCR_READER_IMAGE_NAME, а токен подаётся через stdin и не
+              # попадает в аргументы процесса и логи. Публикуется только образ
+              # Reader в собственный репозиторий; образ Medical Parser здесь не
+              # затрагивается.
+              - RELEASE_TAG="${SOURCECRAFT_COMMIT_REF_NAME##*/}"
+              - OCI_TAG="v${RELEASE_TAG#ocr-reader-v}"
+              - echo "$IAM_TOKEN" | docker login "${OCR_READER_IMAGE_NAME%%/*}" --username iam --password-stdin
+              - docker push "$OCR_READER_IMAGE_NAME:sha-${SOURCECRAFT_COMMIT_SHORT_SHA}"
+              - docker push "$OCR_READER_IMAGE_NAME:${OCI_TAG}"
+              - docker push "$OCR_READER_IMAGE_NAME:latest"
+              # Digest опубликованного образа фиксируется в логе запуска.
+              - docker inspect --format '{{index .RepoDigests 0}}' "$OCR_READER_IMAGE_NAME:${OCI_TAG}"
+
+  # Провижининг VDS по SSH. Рабочий процесс не указан в блоке `on`, поэтому
+  # запускается только вручную: из интерфейса SourceCraft или командой
+  # `src run trigger provision-vds`. Секреты берутся из окружения
+  # `production`, шаги подготовки выполняет идемпотентный скрипт
+  # `infra/provision/provision.sh`.
+  provision-vds:
+    environment: production
+    settings:
+      max_cube_duration: 30m
+    inputs:
+      STEP:
+        type: choice
+        required: false
+        default: all
+        options:
+          - all
+          - docker
+          - registry
+          - deploydir
+          - testdata
+          - nginx
+          - tls
+          - logs
+        description: "Шаг подготовки VDS. `all` прогоняет все модули по порядку."
+      DRY_RUN:
+        type: bool
+        required: false
+        default: true
+        description: "Пробный прогон без изменений на сервере."
+      IMAGE_TAG:
+        type: string
+        required: false
+        description: "Тег образа для шага доступа к реестру."
+      DOMAIN:
+        type: string
+        required: false
+        description: "Домен приложения для шагов nginx и tls."
+      FORCE_OVERWRITE:
+        type: bool
+        required: false
+        default: false
+        description: "Перезаписать существующие .env и known_hosts в каталоге деплоя."
+    tasks:
+      # Неразрушающий предварительный прогон: модули работают в режиме
+      # dry-run и только сообщают о планируемых действиях.
+      - name: dry-run
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          STEP: ${{ inputs.STEP }}
+          DRY_RUN: "true"
+          IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+          DOMAIN: ${{ inputs.DOMAIN }}
+          FORCE_OVERWRITE: "false"
+        cubes:
+          - name: remote-provision-dry-run
+            uses: remote-provision
+
+      # Изменяющее задание применяет изменения, только если DRY_RUN не включён.
+      - name: provision
+        needs: [dry-run]
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          STEP: ${{ inputs.STEP }}
+          DRY_RUN: ${{ inputs.DRY_RUN }}
+          IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+          DOMAIN: ${{ inputs.DOMAIN }}
+          FORCE_OVERWRITE: ${{ inputs.FORCE_OVERWRITE }}
+        cubes:
+          - name: remote-provision-apply
+            uses: remote-provision
+
+  # Ручной провижининг VDS для второго stack — OCR Reader. Рабочий процесс не
+  # указан в блоке `on`, поэтому запускается только вручную: из интерфейса
+  # SourceCraft или командой `src run trigger provision-ocr-reader-vds`. Он
+  # выполняет тот же идемпотентный `infra/provision/provision.sh`, но с
+  # профилем `reader`: свои compose-файл, образец `.env`, каталог деплоя
+  # `/opt/ocr-reader`, порт `8081` и имя vhost, поэтому медицинская установка
+  # не затрагивается. Секреты берутся из окружения `confidentscan-production`.
+  provision-ocr-reader-vds:
+    environment: confidentscan-production
+    settings:
+      max_cube_duration: 30m
+    inputs:
+      STEP:
+        type: choice
+        required: false
+        default: all
+        options:
+          - all
+          - deploydir
+          - registry
+          - nginx
+          - tls
+        description: >-
+          Шаг подготовки VDS для Reader. `all` прогоняет доступные профилю
+          модули по порядку.
+      DRY_RUN:
+        type: bool
+        required: false
+        default: true
+        description: "Пробный прогон без изменений на сервере."
+      IMAGE_TAG:
+        type: string
+        required: false
+        description: "Тег образа Reader для шага доступа к реестру."
+      DOMAIN:
+        type: string
+        required: false
+        description: "Домен Reader для шагов nginx и tls."
+      FORCE_OVERWRITE:
+        type: bool
+        required: false
+        default: false
+        description: "Перезаписать существующие .env и known_hosts в каталоге деплоя."
+      REPLACE_NGINX_VHOST:
+        type: bool
+        required: false
+        default: false
+        description: "Заменить ранее созданный сгенерированный vhost того же домена на шаге nginx."
+    tasks:
+      # Неразрушающий предварительный прогон: модули работают в режиме
+      # dry-run и только сообщают о планируемых действиях.
+      - name: dry-run
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          # Профиль `reader` выбирает шаблоны и каталог Reader; каталог
+          # деплоя фиксирован значением профиля, а не секретом.
+          PROFILE: reader
+          DEPLOY_PATH: /opt/ocr-reader
+          STEP: ${{ inputs.STEP }}
+          DRY_RUN: "true"
+          IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+          DOMAIN: ${{ inputs.DOMAIN }}
+          FORCE_OVERWRITE: "false"
+          REPLACE_NGINX_VHOST: ${{ inputs.REPLACE_NGINX_VHOST }}
+        cubes:
+          - name: remote-provision-dry-run
+            uses: remote-provision
+
+      # Изменяющее задание применяет изменения, только если DRY_RUN не включён.
+      - name: provision
+        needs: [dry-run]
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          PROFILE: reader
+          DEPLOY_PATH: /opt/ocr-reader
+          STEP: ${{ inputs.STEP }}
+          DRY_RUN: ${{ inputs.DRY_RUN }}
+          IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+          DOMAIN: ${{ inputs.DOMAIN }}
+          FORCE_OVERWRITE: ${{ inputs.FORCE_OVERWRITE }}
+          REPLACE_NGINX_VHOST: ${{ inputs.REPLACE_NGINX_VHOST }}
+        cubes:
+          - name: remote-provision-apply
+            uses: remote-provision
+
+  # Ручной запуск регрессионного тестирования OCR по SSH. Рабочий процесс не
+  # указан в блоке `on`, поэтому запускается только вручную: из интерфейса
+  # SourceCraft или командой `src run trigger ocr-regression`. Подключается к
+  # VDS по SSH (секреты окружения `production`), готовит checkout сценария на
+  # сервере через `scripts/prepare-ocr-regression-checkout.sh` (исходники
+  # доставляются из CI, а отсутствующий Node.js/npm устанавливается из
+  # официального репозитория NodeSource, поэтому ручная подготовка сервера не
+  # требуется) и запускает на сервере `scripts/run-ocr-regression.sh` через
+  # `scripts/run-ocr-regression-ssh.sh`, возвращая код завершения удалённого
+  # скрипта без потерь. Кубик не публикует артефактов, а вывод содержит только
+  # имена файлов и названия полей, поэтому медицинские значения не попадают в
+  # CI-логи и артефакты.
+  ocr-regression:
+    environment: production
+    settings:
+      max_cube_duration: 30m
+    inputs:
+      # Каталог checkout репозитория на сервере. По умолчанию совпадает со
+      # значением по умолчанию в `scripts/run-ocr-regression-ssh.sh` и
+      # `scripts/prepare-ocr-regression-checkout.sh`. Каталог создаётся
+      # идемпотентно и наполняется исходниками сценария из CI, поэтому может
+      # отсутствовать на сервере.
+      REMOTE_DIR:
+        type: string
+        required: false
+        default: /opt/medical-ocr/app
+        description: >-
+          Каталог checkout репозитория на сервере. Передаётся в `--remote-dir`.
+          Идемпотентно создаётся и наполняется исходниками сценария из CI перед
+          запуском, поэтому может отсутствовать. По умолчанию
+          /opt/medical-ocr/app.
+    tasks:
+      - name: regression
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          # Публичный HTTPS-адрес приложения. Берётся из секрета, как в
+          # `deploy-production`/`rollback-production`; значение не секретное,
+          # но задаётся в окружении, чтобы один и тот же workflow работал на
+          # разных стендах и адрес не требовал ручного ввода при запуске.
+          APP_URL: ${{ secrets.APP_URL }}
+        cubes:
+          - name: remote-ocr-regression
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            env:
+              # Значение не секретное, но задаётся в окружении, чтобы один и
+              # тот же workflow работал на разных стендах.
+              REMOTE_DIR: ${{ inputs.REMOTE_DIR }}
+            script:
+              # Установка клиента SSH и `tar`, затем подготовка checkout на
+              # сервере (исходники сценария, Node.js/npm при их отсутствии и
+              # зависимости) и запуск лаунчера из checkout репозитория.
+              # Подготовка идемпотентна и не зависит от ручного состояния
+              # сервера: отсутствие каталога `REMOTE_DIR` и отсутствие Node.js
+              # больше не приводят к падению, потому что сценарий, его
+              # зависимости и среда выполнения доставляются или ставятся на
+              # сервер из CI. Код завершения
+              # удалённого скрипта возвращается без потерь (`0`/`1`/`2`/`3`);
+              # сбой SSH (`255`) приводится лаунчером к `3`, поэтому ошибка не
+              # маскируется под успех.
+              - apk add --no-cache openssh-client tar >/dev/null
+              - sh scripts/prepare-ocr-regression-checkout.sh --remote-dir "$REMOTE_DIR"
+              - sh scripts/run-ocr-regression-ssh.sh --app-url "$APP_URL" --remote-dir "$REMOTE_DIR"
+
+  # Публикация результатов распознавания OCR и диагностических данных прогонов
+  # как артефактов workflow. Рабочий процесс не указан в блоке `on`, поэтому
+  # запускается только вручную: из интерфейса SourceCraft или командой
+  # `src run trigger ocr-dump`. Он подключается к тому же VDS по SSH и тем же
+  # секретам окружения `production`,
+  # что и `ocr-regression`, готовит checkout на сервере через
+  # `scripts/prepare-ocr-regression-checkout.sh` и запускает
+  # `scripts/run-ocr-dump.sh` через `scripts/run-ocr-dump-ssh.sh`.
+  #
+  # В отличие от `ocr-regression`, который намеренно скрывает медицинские
+  # значения, этот сценарий публикует распознанные значения и диагностические
+  # данные как артефакты workflow: ограничений доступа к медицинским данным
+  # здесь не требуется. Распознанные значения больше не выводятся в лог CI.
+  # Существующий `ocr-regression` и его скрипты не изменяются и продолжают
+  # скрывать медицинские данные. По умолчанию прогон выполняется на обоих
+  # движках (`tesseract,paddleocr`), каждый из которых выбирается через реальный
+  # селектор интерфейса, а в заголовке блока каждого документа указывается
+  # движок, поэтому результаты обоих движков сопоставимы в артефакте.
+  ocr-dump:
+    environment: production
+    settings:
+      # The dump exercises every configured engine (Tesseract and PaddleOCR by
+      # default) in one cube: each engine waits up to its own initialization
+      # and processing timeouts (5 minutes each), so a slow but healthy run can
+      # approach the previous 30-minute limit. The limit is raised to 45 minutes
+      # so a long two-engine run is not cut off before the cube finishes and its
+      # execution summary is finalised.
+      max_cube_duration: 45m
+    tasks:
+      - name: dump
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          # Публичный HTTPS-адрес приложения. Берётся из секрета, как в
+          # `ocr-regression`, `deploy-production` и `rollback-production`.
+          APP_URL: ${{ secrets.APP_URL }}
+        cubes:
+          - name: remote-ocr-dump
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            env:
+              # Каталог checkout репозитория на сервере. Совпадает со значением
+              # по умолчанию в `scripts/run-ocr-dump-ssh.sh` и
+              # `scripts/prepare-ocr-regression-checkout.sh`.
+              REMOTE_DIR: /opt/medical-ocr/app
+              # Каталог в рабочем пространстве кубика, куда лаунчер скачивает
+              # артефакты прогона с VDS (отчёты распознавания и диагностические
+              # данные по каждому движку). Передаётся в `--local-report-dir` и
+              # публикуется как артефакт workflow.
+              OCR_DUMP_LOCAL_REPORT_DIR: ocr-dump-artifacts
+            script:
+              # Установка клиента SSH и `tar`, затем подготовка checkout на
+              # сервере (исходники сценария, Node.js/npm при их отсутствии и
+              # зависимости) и запуск лаунчера из checkout репозитория.
+              # Подготовка переиспользует тот же идемпотентный скрипт, что и
+              # `ocr-regression`, поэтому оба сценария используют один и тот же
+              # VDS и один и тот же механизм подключения. Код завершения
+              # удалённого скрипта возвращается без потерь (`0`/`1`/`2`/`3`);
+              # сбой SSH (`255`) приводится лаунчером к `3`. Лаунчер скачивает
+              # артефакты прогона в `OCR_DUMP_LOCAL_REPORT_DIR`, а кубик
+              # публикует их как артефакт workflow; распознанные значения в лог
+              # CI не выводятся.
+              - apk add --no-cache openssh-client tar >/dev/null
+              - sh scripts/prepare-ocr-regression-checkout.sh --remote-dir "$REMOTE_DIR"
+              - >-
+                sh scripts/run-ocr-dump-ssh.sh
+                --app-url "$APP_URL"
+                --remote-dir "$REMOTE_DIR"
+                --local-report-dir "$OCR_DUMP_LOCAL_REPORT_DIR"
+            # Распознанные значения и диагностические данные прогонов
+            # публикуются как артефакт workflow, чтобы их можно было скачать из
+            # запуска. Артефакт содержит медицинские значения намеренно: этот
+            # сценарий существует именно для анализа качества OCR.
+            artifacts:
+              paths:
+                - ocr-dump-artifacts/
+
+  # Ручной деплой сборки из произвольной ветки. Рабочий процесс не указан в
+  # блоке `on`, поэтому запускается только вручную: из интерфейса SourceCraft
+  # или командой `src run trigger deploy-branch BRANCH=<name>`. Обязательный
+  # входной параметр `BRANCH` задаёт ветку, сборку из которой нужно собрать.
+  #
+  # Теги считаются из доверенной копии `scripts/branch-deploy.sh` до
+  # переключения рабочего каталога на ветку, поэтому ветка, созданная до
+  # появления этого скрипта, тоже собирается. Образ публикуется под двумя
+  # детерминированными тегами: `branch-<name>` (привязка к ветке) и
+  # `sha-<short>` (неизменяемый на коммит). На VDS раскатывается тег
+  # `sha-<short>`, поэтому повторный деплой той же ветки оставляет предыдущий
+  # рабочий образ и автоматический откат не превращается в no-op. Доставка и
+  # smoke-check идут тем же путём, что и у `deploy-production`
+  # (`scripts/deploy-production.sh` и `scripts/smoke-check.sh`).
+  deploy-branch:
+    environment: production
+    settings:
+      max_cube_duration: 45m
+    inputs:
+      BRANCH:
+        type: string
+        required: true
+        description: >-
+          Ветка, сборку из которой нужно собрать, опубликовать и раскатать на
+          VDS. Образ публикуется под тегами branch-<name> и sha-<short>.
+    tasks:
+      # Проверки качества на коде выбранной ветки: ветка разворачивается в
+      # рабочем каталоге, затем прогоняются те же кубики, что и в `ci`/`release`.
+      - name: quality
+        env:
+          BRANCH: ${{ inputs.BRANCH }}
+        cubes:
+          - name: checkout-branch
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            script:
+              - apk add --no-cache git >/dev/null
+              # Скрипт копируется во временный путь: после checkout рабочего
+              # каталога файл в репозитории заменяется версией ветки (которой
+              # может не быть), а исполняемая копия не должна от этого зависеть.
+              - cp scripts/branch-deploy.sh /tmp/branch-deploy.sh
+              - sh /tmp/branch-deploy.sh checkout "$BRANCH" >/dev/null
+          - name: install
+            uses: node-install
+          - name: lint
+            uses: node-lint
+          - name: typecheck
+            uses: node-typecheck
+          - name: unit-tests
+            uses: node-test
+
+      # Сборка и публикация образа из выбранной ветки. Теги считаются из
+      # доверенной копии скрипта до checkout: `branch-<name>`/`sha-<short>`
+      # передаются кубикам этого задания через `$SOURCECRAFT_ENV`, а
+      # `sha-<short>` ещё и в `$SOURCECRAFT_OUTPUT`, чтобы задание `deploy`
+      # развёртывало ровно опубликованный образ, не перезапрашивая вершину
+      # ветки (иначе гонка между заданиями могла бы дать непопадающий в
+      # реестр тег).
+      - name: publish
+        needs: [quality]
+        outputs:
+          BRANCH_SHA_TAG: ${{ cubes.checkout-branch.outputs.BRANCH_SHA_TAG }}
+        env:
+          BRANCH: ${{ inputs.BRANCH }}
+          OCR_ASSETS_REQUIRE_PADDLEOCR: "1"
+        cubes:
+          - name: checkout-branch
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            script:
+              - apk add --no-cache git >/dev/null
+              - cp scripts/branch-deploy.sh /tmp/branch-deploy.sh
+              - echo "BRANCH_TAG=$(sh /tmp/branch-deploy.sh tag "$BRANCH")" >> "$SOURCECRAFT_ENV"
+              - BRANCH_SHA_TAG="$(sh /tmp/branch-deploy.sh checkout "$BRANCH")"
+              - echo "BRANCH_SHA_TAG=$BRANCH_SHA_TAG" >> "$SOURCECRAFT_ENV"
+              - echo "BRANCH_SHA_TAG=$BRANCH_SHA_TAG" >> "$SOURCECRAFT_OUTPUT"
+          # Модели PaddleOCR готовит тот же кубик, что и в `ci`/`release`:
+          # многоэтапный Dockerfile не выполняет конвертацию сам.
+          - name: paddleocr-models
+            uses: paddleocr-models
+          - name: docker-build
+            retry: 2
+            script:
+              - >-
+                docker build
+                --build-arg "VITE_APP_COMMIT=${BRANCH_SHA_TAG#sha-}"
+                --build-arg "OCR_ASSETS_REQUIRE_PADDLEOCR=1"
+                --tag "$IMAGE_NAME:$BRANCH_TAG"
+                --tag "$IMAGE_NAME:$BRANCH_SHA_TAG"
+                .
+          # Проверка содержимого образа до публикации: неполный образ в реестр
+          # не попадает.
+          - name: verify-image
+            script:
+              - sh scripts/verify-ocr-image.sh "$IMAGE_NAME:$BRANCH_SHA_TAG"
+          # Кубик обменивает токен SourceCraft на короткоживущий IAM-токен
+          # Yandex Cloud; тот же механизм, что и в `release`.
+          - name: get-iam-token
+            env:
+              ID_TOKEN: ${{ tokens.SERVICE_CONNECTION.id_token }}
+              YC_SA_ID: ${{ tokens.SERVICE_CONNECTION.service_account_id }}
+            image: cr.yandex/sourcecraft/yc-iam@sha256:b3c89d9c545feded7a335d3afa87011efb130fbd5fd6a762f8db2e111015496b
+            retry: 2
+          - name: docker-push
+            env:
+              IAM_TOKEN: ${{ cubes.get-iam-token.outputs.IAM_TOKEN }}
+            retry: 2
+            script:
+              # Вход под пользователем `iam` с короткоживущим IAM-токеном; токен
+              # подаётся через stdin и не попадает в аргументы процесса и логи.
+              - echo "$IAM_TOKEN" | docker login "${IMAGE_NAME%%/*}" --username iam --password-stdin
+              - docker push "$IMAGE_NAME:$BRANCH_TAG"
+              - docker push "$IMAGE_NAME:$BRANCH_SHA_TAG"
+              # Digest публикуемого образа фиксируется в логе запуска.
+              - docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE_NAME:$BRANCH_SHA_TAG"
+
+      # Доставка неизменяемого тега `sha-<short>` на VDS тем же проверенным
+      # путём, что и `deploy-production`: тот же CI-скрипт доставки, тот же
+      # пост-деплойный smoke-check и тот же механизм отката (запись предыдущего
+      # тега в `.deploy.previous`). Тег берётся из результата задания `publish`
+      # (`${{ tasks.publish.outputs.BRANCH_SHA_TAG }}`), поэтому развёртывается
+      # ровно опубликованный образ и гонка с обновлением ветки невозможна.
+      - name: deploy
+        needs: [publish]
+        env:
+          BRANCH_SHA_TAG: ${{ tasks.publish.outputs.BRANCH_SHA_TAG }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          # Публичный HTTPS-адрес приложения для внешнего smoke-check.
+          APP_URL: ${{ secrets.APP_URL }}
+        cubes:
+          # Preflight: the post-deploy functional smoke-test runs a pinned
+          # Chromium in this exact image. The browser is launched here, before
+          # the application is touched, so a broken browser environment stops
+          # the deploy instead of failing an already delivered release.
+          - name: preflight
+            image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+            script:
+              - npm ci --no-audit --no-fund
+              - node scripts/ocr-smoke/preflight.mjs
+          - name: remote-deploy
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            env:
+              # Каталог развёртывания фиксирован, как и в `deploy-production`.
+              DEPLOY_PATH: /opt/confidentscan
+            script:
+              - apk add --no-cache openssh-client curl >/dev/null
+              # Неизменяемый тег `sha-<short>` передаётся тому же скрипту
+              # доставки, что и релизные теги; валидация тега сохраняется.
+              - IMAGE_TAG="$BRANCH_SHA_TAG" sh scripts/deploy-production.sh
+          # Пост-деплойная проверка в том же образе, что и preflight: сначала
+          # существующие HTTP-проверки, затем функциональный браузерный
+          # smoke-test (`SMOKE_FUNCTIONAL=1`). Ошибка подготовки окружения и
+          # ошибка самого теста попадают в одну ветку отказа и отката, а куб
+          # всегда завершается ненулевым кодом.
+          # `retry` не задан: повторный запуск после отката проверял бы уже
+          # откатанную (рабочую) версию и скрыл бы неудачный релиз.
+          - name: smoke-check
+            image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+            env:
+              DEPLOY_PATH: /opt/confidentscan
+              SMOKE_FUNCTIONAL: "1"
+              SMOKE_RETRIES: "4"
+              SMOKE_RETRY_DELAY: "4"
+              SMOKE_TIMEOUT: "8"
+            script:
+              - >-
+                if ( apt-get update >/dev/null &&
+                apt-get install -y --no-install-recommends openssh-client curl >/dev/null &&
+                npm ci --no-audit --no-fund &&
+                IMAGE_TAG="$BRANCH_SHA_TAG" sh scripts/smoke-check.sh ); then
+                echo "smoke check passed";
+                else
+                echo "post-deploy verification failed; rolling back" >&2;
+                IMAGE_TAG="$BRANCH_SHA_TAG" sh scripts/deploy-production.sh rollback || echo "rollback failed" >&2;
+                exit 1;
+                fi
+
+  # Ручной аналог `deploy-branch` для второго stack — OCR Reader. Запускается
+  # только вручную в отдельном окружении `confidentscan-production`. Ветка
+  # собирается явным `--target confidentscan-production` и публикуется в
+  # собственный репозиторий Reader; ветка без этого target завершается явной
+  # ошибкой сборки, а не собирает Medical Parser. Доставка идёт по тому же
+  # пути, что и медицинский `deploy-branch`, но в каталог `/opt/ocr-reader` и с
+  # профилем `reader`.
+  deploy-ocr-reader-branch:
+    environment: confidentscan-production
+    settings:
+      max_cube_duration: 45m
+    inputs:
+      BRANCH:
+        type: string
+        required: true
+        description: >-
+          Ветка, сборку из которой нужно собрать, опубликовать и раскатать на
+          VDS. Образ Reader публикуется под тегами branch-<name> и sha-<short>.
+    tasks:
+      # Проверки качества на коде выбранной ветки: ветка разворачивается в
+      # рабочем каталоге, затем прогоняются те же кубики, что и в
+      # `ci`/`release`.
+      - name: quality
+        env:
+          BRANCH: ${{ inputs.BRANCH }}
+        cubes:
+          - name: checkout-branch
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            script:
+              - apk add --no-cache git >/dev/null
+              # Скрипт копируется во временный путь: после checkout рабочего
+              # каталога файл в репозитории заменяется версией ветки (которой
+              # может не быть), а исполняемая копия не должна от этого зависеть.
+              - cp scripts/branch-deploy.sh /tmp/branch-deploy.sh
+              - sh /tmp/branch-deploy.sh checkout "$BRANCH" >/dev/null
+          - name: install
+            uses: node-install
+          - name: lint
+            uses: node-lint
+          - name: typecheck
+            uses: node-typecheck
+          - name: unit-tests
+            uses: node-test
+
+      # Сборка и публикация образа Reader из выбранной ветки. Теги считаются из
+      # доверенной копии скрипта до checkout и передаются заданию `deploy` через
+      # outputs, поэтому развёртывается ровно опубликованный `sha-<short>` без
+      # повторного вычисления вершины ветки.
+      - name: publish
+        needs: [quality]
+        outputs:
+          BRANCH_SHA_TAG: ${{ cubes.checkout-branch.outputs.BRANCH_SHA_TAG }}
+        env:
+          BRANCH: ${{ inputs.BRANCH }}
+          OCR_ASSETS_REQUIRE_PADDLEOCR: "1"
+        cubes:
+          - name: checkout-branch
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            script:
+              - apk add --no-cache git >/dev/null
+              - cp scripts/branch-deploy.sh /tmp/branch-deploy.sh
+              - echo "BRANCH_TAG=$(sh /tmp/branch-deploy.sh tag "$BRANCH")" >> "$SOURCECRAFT_ENV"
+              - BRANCH_SHA_TAG="$(sh /tmp/branch-deploy.sh checkout "$BRANCH")"
+              - echo "BRANCH_SHA_TAG=$BRANCH_SHA_TAG" >> "$SOURCECRAFT_ENV"
+              - echo "BRANCH_SHA_TAG=$BRANCH_SHA_TAG" >> "$SOURCECRAFT_OUTPUT"
+          # Модели PaddleOCR готовит тот же кубик, что и в `ci`/`release`.
+          - name: paddleocr-models
+            uses: paddleocr-models
+          - name: docker-build
+            retry: 2
+            script:
+              # Явный `--target confidentscan-production`: ветка без этого target
+              # (или без Reader-сборки) останавливает задание с ошибкой сборки и
+              # не собирает Medical Parser по умолчанию.
+              - >-
+                docker build
+                --target confidentscan-production
+                --build-arg "VITE_APP_COMMIT=${BRANCH_SHA_TAG#sha-}"
+                --build-arg "OCR_ASSETS_REQUIRE_PADDLEOCR=1"
+                --tag "$OCR_READER_IMAGE_NAME:$BRANCH_TAG"
+                --tag "$OCR_READER_IMAGE_NAME:$BRANCH_SHA_TAG"
+                .
+          # Проверка содержимого образа до публикации: образ проверяется именно
+          # как Reader, поэтому неполный или медицинский образ в реестр Reader
+          # не попадает.
+          - name: verify-image
+            env:
+              OCR_IMAGE_APP: ocr-reader
+            script:
+              - sh scripts/verify-ocr-image.sh "$OCR_READER_IMAGE_NAME:$BRANCH_SHA_TAG"
+          - name: get-iam-token
+            env:
+              ID_TOKEN: ${{ tokens.SERVICE_CONNECTION.id_token }}
+              YC_SA_ID: ${{ tokens.SERVICE_CONNECTION.service_account_id }}
+            image: cr.yandex/sourcecraft/yc-iam@sha256:b3c89d9c545feded7a335d3afa87011efb130fbd5fd6a762f8db2e111015496b
+            retry: 2
+          - name: docker-push
+            env:
+              IAM_TOKEN: ${{ cubes.get-iam-token.outputs.IAM_TOKEN }}
+            retry: 2
+            script:
+              - echo "$IAM_TOKEN" | docker login "${OCR_READER_IMAGE_NAME%%/*}" --username iam --password-stdin
+              - docker push "$OCR_READER_IMAGE_NAME:$BRANCH_TAG"
+              - docker push "$OCR_READER_IMAGE_NAME:$BRANCH_SHA_TAG"
+              - docker inspect --format '{{index .RepoDigests 0}}' "$OCR_READER_IMAGE_NAME:$BRANCH_SHA_TAG"
+
+      # Доставка неизменяемого тега `sha-<short>` на VDS тем же проверенным
+      # путём, что и `deploy-production`, но с профилем `reader`: свой каталог
+      # `/opt/ocr-reader`, свой loopback-порт и свой compose-проект. При
+      # неуспехе smoke-check возвращается предыдущая рабочая версия Reader.
+      - name: deploy
+        needs: [publish]
+        env:
+          BRANCH_SHA_TAG: ${{ tasks.publish.outputs.BRANCH_SHA_TAG }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          APP_URL: ${{ secrets.APP_URL }}
+        cubes:
+          # Preflight: the post-deploy functional smoke-test runs a pinned
+          # Chromium in this exact image. The browser is launched here, before
+          # the application is touched, so a broken browser environment stops
+          # the deploy instead of failing an already delivered release.
+          - name: preflight
+            image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+            script:
+              - npm ci --no-audit --no-fund
+              - node scripts/ocr-smoke/preflight.mjs
+          - name: remote-deploy
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            env:
+              DEPLOY_APP: reader
+              DEPLOY_PATH: /opt/ocr-reader
+            script:
+              - apk add --no-cache openssh-client curl >/dev/null
+              - IMAGE_TAG="$BRANCH_SHA_TAG" sh scripts/deploy-production.sh
+          # `retry` не задан: повторный запуск после отката проверял бы уже
+          # откатанную (рабочую) версию и скрыл бы неудачный релиз.
+          - name: smoke-check
+            image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+            env:
+              DEPLOY_APP: reader
+              DEPLOY_PATH: /opt/ocr-reader
+              SMOKE_FUNCTIONAL: "1"
+              SMOKE_RETRIES: "4"
+              SMOKE_RETRY_DELAY: "4"
+              SMOKE_TIMEOUT: "8"
+            script:
+              - >-
+                if ( apt-get update >/dev/null &&
+                apt-get install -y --no-install-recommends openssh-client curl >/dev/null &&
+                npm ci --no-audit --no-fund &&
+                IMAGE_TAG="$BRANCH_SHA_TAG" sh scripts/smoke-check.sh ); then
+                echo "smoke check passed";
+                else
+                echo "post-deploy verification failed; rolling back" >&2;
+                IMAGE_TAG="$BRANCH_SHA_TAG" sh scripts/deploy-production.sh rollback || echo "rollback failed" >&2;
+                exit 1;
+                fi
+
+  # CD-деплой в продуктовое окружение. Рабочий процесс запускается только
+  # механизмом деплоя SourceCraft (`deployment_only: true`): его нельзя
+  # вызвать ни push-событием, ни вручную, ни по расписанию.
+  deploy-production:
+    environment: production
+    deployment_only: true
+    settings:
+      max_cube_duration: 15m
+    inputs:
+      # Необязательный тег образа. Пустое значение означает тег коммита
+      # `sha-<short-sha>`, который публикует workflow `release`.
+      IMAGE_TAG:
+        type: string
+        required: false
+        description: >-
+          Тег образа для развёртывания: тег релиза (vX.Y.Z) или тег коммита
+          (sha-<short-sha>). Если не задан, используется sha-<short-sha>
+          развёртываемого коммита.
+    tasks:
+      - name: deploy
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          # Публичный HTTPS-адрес приложения. Используется внешним
+          # smoke-check; значение не секретное, но задаётся в окружении,
+          # чтобы один и тот же workflow работал на разных стендах.
+          APP_URL: ${{ secrets.APP_URL }}
+        cubes:
+          # Preflight: the post-deploy functional smoke-test runs a pinned
+          # Chromium in this exact image. The browser is launched here, before
+          # the application is touched, so a broken browser environment stops
+          # the deploy instead of failing an already delivered release.
+          - name: preflight
+            image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+            script:
+              - npm ci --no-audit --no-fund
+              - node scripts/ocr-smoke/preflight.mjs
+          - name: remote-deploy
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            env:
+              IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+              # `IMAGE_NAME` наследуется из глобального `env` и передаётся на
+              # сервер: по нему деплой определяет хост реестра для
+              # `docker login`. Если переменная не задана, серверный скрипт
+              # определяет образ через `docker compose config` (учитывает
+              # `.env` и значение по умолчанию в `compose.yaml`).
+
+              # Каталог развёртывания на сервере (compose.yaml и .env). Путь
+              # фиксирован; проверка ключа сервера отключена, поэтому
+              # SSH_KNOWN_HOSTS не нужен.
+              DEPLOY_PATH: /opt/confidentscan
+            script:
+              # Установка клиента SSH и curl, затем подготовка ключа,
+              # подключение к VDS и развёртывание. Логика вынесена в
+              # `scripts/deploy-production.sh` (CI-сторона) и
+              # `scripts/deploy-remote.sh` (сервер), чтобы её можно было
+              # покрыть тестами.
+              - apk add --no-cache openssh-client curl >/dev/null
+              - sh scripts/deploy-production.sh
+
+          # Пост-деплойная проверка в том же образе, что и preflight. Сначала
+          # существующие HTTP-проверки (`/healthz`, HTML-оболочка, PaddleOCR
+          # assets), затем новый функциональный браузерный smoke-test
+          # (`SMOKE_FUNCTIONAL=1`): реальный Chromium запускает реальный OCR и
+          # сверяет результат и идентичность развёрнутой сборки. Ошибка
+          # подготовки окружения и ошибка самого теста попадают в одну ветку
+          # отказа и отката, а куб всегда завершается ненулевым кодом, даже
+          # если откат удался. Пустое значение `IMAGE_TAG` означает тег коммита
+          # `sha-<short-sha>`; `SOURCECRAFT_COMMIT_SHORT_SHA` доступен кубику.
+          # `retry` не задан: повторный запуск после отката проверял бы уже
+          # откатанную (рабочую) версию и скрыл бы неудачный релиз.
+          - name: smoke-check
+            image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+            env:
+              IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+              DEPLOY_PATH: /opt/confidentscan
+              SMOKE_FUNCTIONAL: "1"
+              SMOKE_RETRIES: "4"
+              SMOKE_RETRY_DELAY: "4"
+              SMOKE_TIMEOUT: "8"
+            script:
+              - >-
+                if ( apt-get update >/dev/null &&
+                apt-get install -y --no-install-recommends openssh-client curl >/dev/null &&
+                npm ci --no-audit --no-fund &&
+                sh scripts/smoke-check.sh ); then
+                echo "smoke check passed";
+                else
+                echo "post-deploy verification failed; rolling back" >&2;
+                sh scripts/deploy-production.sh rollback || echo "rollback failed" >&2;
+                exit 1;
+                fi
+
+  # CD-деплой OCR Reader в отдельное продуктовое окружение. Как и у
+  # `deploy-production`, workflow запускается только механизмом деплоя
+  # SourceCraft (`deployment_only: true`) и не вызывается ни push-событием, ни
+  # вручную, ни по расписанию. Доставка идёт своим путём (`DEPLOY_APP=reader`,
+  # каталог `/opt/ocr-reader`, порт `8081`) и не зависит от образа Medical
+  # Parser: развёртывается только опубликованный тег Reader из его репозитория.
+  deploy-confidentscan-production:
+    environment: confidentscan-production
+    deployment_only: true
+    settings:
+      max_cube_duration: 15m
+    inputs:
+      # Необязательный тег образа Reader. Пустое значение означает тег коммита
+      # `sha-<short-sha>`, который публикует workflow `release-ocr-reader`.
+      IMAGE_TAG:
+        type: string
+        required: false
+        description: >-
+          Тег образа Reader для развёртывания: тег релиза (vX.Y.Z) или тег
+          коммита (sha-<short-sha>). Если не задан, используется sha-<short-sha>
+          развёртываемого коммита.
+    tasks:
+      - name: deploy
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          # Публичный HTTPS-адрес Reader. Используется внешним smoke-check;
+          # значение задаётся в окружении `confidentscan-production`, поэтому
+          # проверяется именно домен Reader, а не медицинский.
+          APP_URL: ${{ secrets.APP_URL }}
+        cubes:
+          # Preflight: the post-deploy functional smoke-test runs a pinned
+          # Chromium in this exact image. The browser is launched here, before
+          # the application is touched, so a broken browser environment stops
+          # the deploy instead of failing an already delivered release.
+          - name: preflight
+            image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+            script:
+              - npm ci --no-audit --no-fund
+              - node scripts/ocr-smoke/preflight.mjs
+          - name: remote-deploy
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            env:
+              IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+              DEPLOY_APP: reader
+              # Каталог развёртывания Reader (compose.ocr-reader.yaml и .env).
+              # Путь фиксирован и не совпадает с медицинским каталогом.
+              DEPLOY_PATH: /opt/ocr-reader
+            script:
+              - apk add --no-cache openssh-client curl >/dev/null
+              - sh scripts/deploy-production.sh
+          # Пост-деплойная проверка Reader в том же образе, что и preflight.
+          # Сначала HTTP-проверки, затем функциональный браузерный smoke-test
+          # (`SMOKE_FUNCTIONAL=1`) по домену Reader. Ошибка подготовки
+          # окружения и ошибка теста попадают в одну ветку отказа и отката, а
+          # куб всегда завершается ненулевым кодом, даже если откат удался.
+          # `retry` не задан: повторный запуск после отката проверял бы уже
+          # откатанную (рабочую) версию и скрыл бы неудачный релиз.
+          - name: smoke-check
+            image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+            env:
+              IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+              DEPLOY_APP: reader
+              DEPLOY_PATH: /opt/ocr-reader
+              SMOKE_FUNCTIONAL: "1"
+              SMOKE_RETRIES: "4"
+              SMOKE_RETRY_DELAY: "4"
+              SMOKE_TIMEOUT: "8"
+            script:
+              - >-
+                if ( apt-get update >/dev/null &&
+                apt-get install -y --no-install-recommends openssh-client curl >/dev/null &&
+                npm ci --no-audit --no-fund &&
+                sh scripts/smoke-check.sh ); then
+                echo "smoke check passed";
+                else
+                echo "post-deploy verification failed; rolling back" >&2;
+                sh scripts/deploy-production.sh rollback || echo "rollback failed" >&2;
+                exit 1;
+                fi
+
+  # Ручной откат на предыдущую рабочую версию. Запускается только вручную
+  # (не указан в блоке `on`) в окружении `production`; обязательный параметр
+  # `IMAGE_TAG` задаёт конкретный предыдущий тег. Задание `rollback` выполняет
+  # на VDS `docker compose pull/up` с указанным тегом и проверяет `/healthz`
+  # тем же smoke-check, что и обычный деплой.
+  # Основной сценарий отката — повторный деплой предыдущего релиза из истории
+  # деплоев SourceCraft; этот workflow нужен, когда удобнее указать тег явно.
+  rollback-production:
+    environment: production
+    settings:
+      max_cube_duration: 15m
+    inputs:
+      IMAGE_TAG:
+        type: string
+        required: true
+        description: >-
+          Тег предыдущей рабочей версии (тег релиза vX.Y.Z или тег коммита
+          sha-<short-sha>). Обязателен: откат всегда привязан к конкретной
+          версии.
+    tasks:
+      - name: rollback
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          APP_URL: ${{ secrets.APP_URL }}
+        cubes:
+          - name: remote-restore
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            env:
+              IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+              DEPLOY_PATH: /opt/confidentscan
+            script:
+              - apk add --no-cache openssh-client curl >/dev/null
+              # Режим `restore` применяет явный тег и не перезаписывает
+              # записанный якорь отката.
+              - sh scripts/deploy-production.sh restore
+
+          # Тот же пост-деплойный smoke-check, что и у обычного деплоя:
+          # откат считается успешным только если публичный `/healthz` и
+          # HTML-оболочка приложения отвечают. Повторный автоматический откат
+          # здесь не выполняется — откатывать откат некуда.
+          - name: smoke-check
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            env:
+              IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+              DEPLOY_PATH: /opt/confidentscan
+            script:
+              - apk add --no-cache openssh-client curl >/dev/null
+              - sh scripts/smoke-check.sh
+
+  # Ручной откат OCR Reader на предыдущую рабочую версию. Запускается только
+  # вручную (не указан в блоке `on`) в окружении `confidentscan-production`;
+  # обязательный параметр `IMAGE_TAG` задаёт конкретный предыдущий тег Reader.
+  # Задание `rollback` выполняет на VDS `docker compose pull/up` с указанным
+  # тегом в каталоге `/opt/ocr-reader` и проверяет `/healthz` тем же
+  # smoke-check, что и обычный деплой, но по домену Reader.
+  rollback-confidentscan-production:
+    environment: confidentscan-production
+    settings:
+      max_cube_duration: 15m
+    inputs:
+      IMAGE_TAG:
+        type: string
+        required: true
+        description: >-
+          Тег предыдущей рабочей версии Reader (тег релиза vX.Y.Z или тег
+          коммита sha-<short-sha>). Обязателен: откат всегда привязан к
+          конкретной версии.
+    tasks:
+      - name: rollback
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          APP_URL: ${{ secrets.APP_URL }}
+        cubes:
+          - name: remote-restore
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            env:
+              IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+              DEPLOY_APP: reader
+              DEPLOY_PATH: /opt/ocr-reader
+            script:
+              - apk add --no-cache openssh-client curl >/dev/null
+              # Режим `restore` применяет явный тег и не перезаписывает
+              # записанный якорь отката Reader.
+              - sh scripts/deploy-production.sh restore
+
+          # Тот же пост-деплойный smoke-check, что и у обычного деплоя, но по
+          # домену Reader. Повторный автоматический откат здесь не выполняется —
+          # откатывать откат некуда.
+          - name: smoke-check
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            env:
+              IMAGE_TAG: ${{ inputs.IMAGE_TAG }}
+              DEPLOY_APP: reader
+              DEPLOY_PATH: /opt/ocr-reader
+              # Откат может вернуть образ, собранный до появления стабильного
+              # маркера `app-identity`, поэтому legacy-заголовок `OCR Reader`
+              # принимается именно в smoke-проверке отката.
+              SMOKE_READER_ALLOW_LEGACY_TITLE: "1"
+            script:
+              - apk add --no-cache openssh-client curl >/dev/null
+              - sh scripts/smoke-check.sh
+
+  # Плановая очистка локальных образов на VDS по окну хранения. Скрипт
+  # `scripts/prune-images.sh` удаляет образы старше `RETENTION_DAYS` дней, но
+  # всегда сохраняет текущий тег, записанный якорь отката и `latest`, поэтому
+  # откат на предыдущую версию остаётся возможным.
+  image-cleanup:
+    environment: production
+    settings:
+      max_cube_duration: 15m
+    inputs:
+      RETENTION_DAYS:
+        type: string
+        required: false
+        default: "30"
+        description: "Окно хранения образов в днях."
+      DRY_RUN:
+        type: bool
+        required: false
+        default: false
+        description: "Пробный прогон без удаления образов."
+    tasks:
+      - name: prune
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        cubes:
+          - name: remote-prune
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            env:
+              # IMAGE_NAME берётся из глобального env (единственная точка правки
+              # при смене реестра).
+              DEPLOY_PATH: /opt/confidentscan
+              RETENTION_DAYS: ${{ inputs.RETENTION_DAYS }}
+              PRUNE_DRY_RUN: ${{ inputs.DRY_RUN }}
+            script:
+              - apk add --no-cache openssh-client >/dev/null
+              - sh scripts/prune-production.sh
+
+  # Плановая очистка локальных образов Reader по окну хранения. Отдельное
+  # расписание в окружении `confidentscan-production`; скрипт
+  # `scripts/prune-images.sh` работает с профилем `reader` и каталогом
+  # `/opt/ocr-reader`, поэтому удаляет только образы репозитория Reader и
+  # сохраняет текущий тег, якорь отката и `latest` именно этого stack.
+  # Медицинская очистка (`image-cleanup`) и её расписание не изменяются.
+  image-cleanup-ocr-reader:
+    environment: confidentscan-production
+    settings:
+      max_cube_duration: 15m
+    inputs:
+      RETENTION_DAYS:
+        type: string
+        required: false
+        default: "30"
+        description: "Окно хранения образов Reader в днях."
+      DRY_RUN:
+        type: bool
+        required: false
+        default: false
+        description: "Пробный прогон без удаления образов."
+    tasks:
+      - name: prune
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        cubes:
+          - name: remote-prune
+            image: docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+            retry: 2
+            env:
+              # Репозиторий образа Reader берётся из глобального
+              # OCR_READER_IMAGE_NAME (единственная точка правки при смене
+              # реестра); медицинский IMAGE_NAME здесь не используется.
+              DEPLOY_APP: reader
+              DEPLOY_PATH: /opt/ocr-reader
+              RETENTION_DAYS: ${{ inputs.RETENTION_DAYS }}
+              PRUNE_DRY_RUN: ${{ inputs.DRY_RUN }}
+            script:
+              - apk add --no-cache openssh-client >/dev/null
+              - sh scripts/prune-production.sh
+
+  # Зеркалирование репозитория в связанный GitHub-репозиторий. Запускается по
+  # push в основную ветку `main` и по push релизных тегов `v*` и
+  # `ocr-reader-v*` (см. блок `on`).
+  # Коммит с `[skip-sync]` в заголовке пропускает синхронизацию: это нужно для
+  # внутренних CI-итераций, которые не должны попадать в GitHub. Ветка и тег
+  # различаются по `SOURCECRAFT_COMMIT_REF`: тег пушится в `refs/tags/`, ветка —
+  # в `refs/heads/`. Аутентификация выполняется токеном `GITHUB_TOKEN` с правом
+  # записи в целевой репозиторий `GITHUB_REPO`.
+  sync-to-github:
+    settings:
+      max_cube_duration: 10m
+    tasks:
+      - name: push-to-github
+        cubes:
+          - name: sync
+            env:
+              GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              GITHUB_REPO: "LapshinLeonid/ConfidentScan"
+            retry: 2
+            script:
+              - |
+                set -e
+
+                echo "🔍 Checking commit title for the skip flag..."
+                # Предопределённая переменная SourceCraft; git log — запасной
+                # вариант, если переменная недоступна.
+                COMMIT_TITLE="${SOURCECRAFT_COMMIT_TITLE:-$(git log -1 --pretty=%s)}"
+                if echo "$COMMIT_TITLE" | grep -q "\\[skip-sync\\]"; then
+                  echo "⏭️ Commit title contains [skip-sync], skipping GitHub synchronization"
+                  exit 0
+                fi
+
+                REF_NAME="${SOURCECRAFT_COMMIT_REF_NAME}"
+                echo "🔄 Syncing '$REF_NAME' to GitHub..."
+
+                git config user.name "SourceCraft Sync"
+                git config user.email "noreply@sourcecraft.dev"
+
+                # Убираем пробелы и переводы строк из токена.
+                CLEAN_TOKEN=$(echo "${GITHUB_TOKEN}" | tr -d '\n\r ')
+
+                # GitHub добавляется как remote идемпотентно: повторный запуск
+                # не должен падать на уже существующем remote. Push ветки идёт
+                # через HEAD (в CI/CD checkout находится в detached HEAD).
+                git remote remove github 2>/dev/null || true
+                git remote add github "https://x-access-token:${CLEAN_TOKEN}@github.com/${GITHUB_REPO}.git"
+                if [ "${SOURCECRAFT_COMMIT_REF}" != "${SOURCECRAFT_COMMIT_REF#refs/tags/}" ]; then
+                  # Push самого ref тега (а не HEAD) сохраняет аннотацию и
+                  # метаданные annotated-тега; push через HEAD создал бы
+                  # облегчённый (lightweight) тег без аннотации.
+                  git push github "refs/tags/${REF_NAME}"
+                  echo "✅ Tag '$REF_NAME' synced to GitHub"
+                else
+                  git push github "HEAD:refs/heads/${REF_NAME}"
+                  echo "✅ Branch '$REF_NAME' synced to GitHub"
+                fi

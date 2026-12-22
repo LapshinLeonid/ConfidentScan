@@ -1,0 +1,60 @@
+.batch-processing-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  align-items: center;
+  min-height: 100vh;
+  padding: 2rem 1.5rem;
+}
+
+.batch-processing-page__title {
+  margin: 0;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  text-align: center;
+}
+
+.batch-processing-page__summary {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.batch-processing-page__cancel,
+.batch-processing-page__clear {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 0.5rem;
+}
+
+.batch-processing-page__cancel:focus-visible,
+.batch-processing-page__clear:focus-visible {
+  outline: 3px solid color-mix(in srgb, currentColor 70%, transparent);
+  outline-offset: 2px;
+}
+
+.batch-processing-page__cancel {
+  color: color-mix(in srgb, #b91c1c 90%, currentColor);
+  border-color: color-mix(in srgb, #b91c1c 55%, transparent);
+}
+
+.batch-processing-page__clear:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.batch-processing-page__visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+  border: 0;
+}

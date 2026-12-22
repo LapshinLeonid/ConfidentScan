@@ -1,0 +1,197 @@
+.reader-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: center;
+  width: 100%;
+}
+
+.reader-controls__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: center;
+  width: 100%;
+}
+
+.reader-controls__start {
+  flex: 0 1 auto;
+  min-height: 3rem;
+  padding: 0.75rem 2rem;
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--reader-primary-contrast);
+  cursor: pointer;
+  background: var(--reader-primary);
+  border: 1px solid var(--reader-primary-strong);
+  border-radius: var(--reader-radius-md);
+  transition:
+    background-color 120ms ease-out,
+    transform 120ms ease-out;
+}
+
+.reader-controls__start:hover:not(:disabled) {
+  background: var(--reader-primary-strong);
+}
+
+.reader-controls__start:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.reader-controls__start:focus-visible,
+.reader-controls__cancel:focus-visible {
+  outline: 3px solid var(--reader-focus);
+  outline-offset: 2px;
+}
+
+.reader-controls__start:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.reader-controls__cancel {
+  min-height: 3rem;
+  padding: 0.75rem 1.5rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--reader-danger-text);
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--reader-danger) 55%, transparent);
+  border-radius: var(--reader-radius-md);
+}
+
+.reader-controls__hint {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--reader-text-muted);
+  text-align: center;
+}
+
+.reader-controls__engine-status {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--reader-text-muted);
+  text-align: center;
+}
+
+.reader-controls__engine-status[data-status='error'] {
+  color: var(--reader-danger-text);
+}
+
+.reader-controls__advanced {
+  width: 100%;
+  background: var(--reader-surface-muted);
+  border: 1px solid var(--reader-border);
+  border-radius: var(--reader-radius-md);
+}
+
+.reader-controls__advanced-summary {
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  border-radius: var(--reader-radius-md);
+}
+
+.reader-controls__advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.reader-controls__advanced-summary::before {
+  display: inline-block;
+  width: 1.25rem;
+  content: '▸';
+  transition: transform 120ms ease-out;
+}
+
+.reader-controls__advanced[open] .reader-controls__advanced-summary::before {
+  transform: rotate(90deg);
+}
+
+.reader-controls__advanced-summary:focus-visible {
+  outline: 3px solid var(--reader-focus);
+  outline-offset: 2px;
+}
+
+.reader-controls__advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  align-items: center;
+  padding: 0 1rem 1rem;
+}
+
+.reader-controls__engine {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  align-items: center;
+  width: 100%;
+}
+
+.reader-controls__engine-label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.reader-controls__engine-select {
+  width: min(100%, 18rem);
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  color: var(--reader-text);
+  cursor: pointer;
+  background: var(--reader-surface);
+  border: 1px solid var(--reader-border-strong);
+  border-radius: var(--reader-radius-sm);
+}
+
+.reader-controls__engine-select:focus-visible {
+  outline: 3px solid var(--reader-focus);
+  outline-offset: 2px;
+}
+
+.reader-controls__engine-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.reader-controls__engine-description {
+  max-width: 28rem;
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--reader-text-muted);
+  text-align: center;
+}
+
+.reader-controls__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  justify-content: center;
+}
+
+.reader-controls__option {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.reader-controls__option-input {
+  cursor: pointer;
+}
+
+.reader-controls__option-input:disabled {
+  cursor: not-allowed;
+}
+
+@media (max-width: 30rem) {
+  .reader-controls__start,
+  .reader-controls__cancel {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+}

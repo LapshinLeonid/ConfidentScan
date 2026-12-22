@@ -1,0 +1,192 @@
+.reader-upload {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  width: 100%;
+  padding: 1.25rem;
+  background: var(--reader-surface);
+  border: 1px solid var(--reader-border);
+  border-radius: var(--reader-radius-lg);
+}
+
+.reader-upload__title {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.reader-upload__dropzone {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  align-items: center;
+  padding: 2rem 1rem;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--reader-text);
+  text-align: center;
+  cursor: pointer;
+  background: var(--reader-surface-muted);
+  border: 2px dashed color-mix(in srgb, var(--reader-primary) 45%, var(--reader-border-strong));
+  border-radius: var(--reader-radius-md);
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out;
+}
+
+.reader-upload__dropzone--active {
+  background: color-mix(in srgb, var(--reader-primary) 12%, var(--reader-surface));
+  border-color: var(--reader-primary);
+}
+
+.reader-upload__dropzone:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.reader-upload__dropzone:focus-visible {
+  outline: 3px solid var(--reader-focus);
+  outline-offset: 2px;
+}
+
+.reader-upload__limits {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--reader-text-muted);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.reader-upload__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+}
+
+.reader-upload__counter {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.reader-upload__error {
+  margin: 0;
+  padding: 0.6rem 0.85rem;
+  font-size: 0.875rem;
+  color: var(--reader-danger-text);
+  background: var(--reader-danger-surface);
+  border: 1px solid color-mix(in srgb, var(--reader-danger) 35%, transparent);
+  border-radius: var(--reader-radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.reader-upload__empty {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--reader-text-muted);
+}
+
+.reader-upload__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.reader-upload__item {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid var(--reader-border);
+  border-radius: var(--reader-radius-md);
+}
+
+.reader-upload__item--rejected {
+  border-color: color-mix(in srgb, var(--reader-danger) 45%, transparent);
+  background: var(--reader-danger-surface);
+}
+
+.reader-upload__item-info {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.reader-upload__item-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-upload__item-meta {
+  font-size: 0.8rem;
+  color: var(--reader-text-muted);
+}
+
+.reader-upload__reason {
+  font-size: 0.8rem;
+  color: var(--reader-danger-text);
+  overflow-wrap: anywhere;
+}
+
+.reader-upload__badge {
+  flex: 0 0 auto;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--reader-text) 12%, transparent);
+  border-radius: 999px;
+}
+
+.reader-upload__badge--rejected {
+  color: var(--reader-danger-text);
+  background: color-mix(in srgb, var(--reader-danger) 15%, transparent);
+}
+
+.reader-upload__remove {
+  flex: 0 0 auto;
+  padding: 0.35rem 0.6rem;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--reader-text-muted);
+  cursor: pointer;
+  background: transparent;
+  border: 1px solid var(--reader-border);
+  border-radius: var(--reader-radius-sm);
+}
+
+.reader-upload__remove:hover:not(:disabled) {
+  color: var(--reader-danger-text);
+  border-color: color-mix(in srgb, var(--reader-danger) 45%, transparent);
+}
+
+.reader-upload__remove:focus-visible {
+  outline: 3px solid var(--reader-focus);
+  outline-offset: 2px;
+}
+
+.reader-upload__remove:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+@media (max-width: 30rem) {
+  .reader-upload__item {
+    flex-wrap: wrap;
+  }
+
+  .reader-upload__remove {
+    margin-left: auto;
+  }
+}

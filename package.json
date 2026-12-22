@@ -1,0 +1,62 @@
+{
+  "name": "confidentscan",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "type": "module",
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24.0.0",
+    "npm": ">=10"
+  },
+  "scripts": {
+    "dev": "npm run dev --workspace @confidentscan/medical-parser",
+    "build": "npm run build --workspace @confidentscan/medical-parser",
+    "build:ocr-tooling": "npm run build:ocr-tooling --workspace @confidentscan/medical-parser",
+    "preview": "npm run preview --workspace @confidentscan/medical-parser",
+    "sync:ocr": "node scripts/sync-ocr-assets.mjs",
+    "verify:ocr-assets": "node scripts/verify-ocr-assets.mjs",
+    "convert:paddleocr": "python3 scripts/paddleocr-to-onnx/convert.py",
+    "lint": "eslint . --max-warnings 0",
+    "lint:fix": "eslint . --fix --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p apps/medical-parser/tsconfig.json && tsc --noEmit -p apps/ocr-reader/tsconfig.json && tsc --noEmit -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "onnxruntime-web": "1.31.1",
+    "react": "19.3.1",
+    "tesseract.js": "7.0.0",
+    "xlsx": "npm:xlsx-js-style@1.2.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/rus": "1.0.0",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.14",
+    "@types/node": "^24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "eslint": "10.16.0",
+    "eslint-config-prettier": "10.1.9",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-react-refresh": "0.5.8",
+    "globals": "17.15.0",
+    "jsdom": "28.1.0",
+    "playwright-core": "1.65.2",
+    "prettier": "3.10.2",
+    "tesseract.js-core": "7.0.0",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "typescript-eslint": "8.74.0",
+    "typescript-native": "npm:typescript@7.0.2",
+    "vite": "8.4.1",
+    "vitest": "3.2.7"
+  }
+}

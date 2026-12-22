@@ -1,0 +1,22 @@
+{
+  "name": "@confidentscan/ocr-reader",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "predev": "npm run sync:ocr",
+    "build": "npm run typecheck && vite build",
+    "prebuild": "npm run sync:ocr",
+    "preview": "vite preview",
+    "sync:ocr": "node ../../scripts/sync-ocr-assets.mjs --app ocr-reader",
+    "verify:ocr-assets": "node ../../scripts/verify-ocr-assets.mjs --app ocr-reader",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "@confidentscan/image-processing": "0.1.0",
+    "@confidentscan/ocr-core": "0.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

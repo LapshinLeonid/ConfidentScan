@@ -1,0 +1,12 @@
+{
+  "name": "@confidentscan/text-layout",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@confidentscan/ocr-core": "0.1.0"
+  }
+}

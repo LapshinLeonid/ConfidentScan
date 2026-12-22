@@ -1,0 +1,73 @@
+:root {
+  color-scheme: light dark;
+
+  /* Neutral workspace palette. The reader owns a single, calm surface with
+     contrast between the page background and the working blocks, and one
+     consistent color for the primary actions. Values are overridden for the
+     dark scheme below, so every component can reference the tokens instead of
+     hardcoding a theme. */
+  --reader-bg: #eef1f6;
+  --reader-surface: #ffffff;
+  --reader-surface-muted: #f4f6fa;
+  --reader-border: rgba(15, 23, 42, 0.14);
+  --reader-border-strong: rgba(15, 23, 42, 0.28);
+  --reader-text: #101828;
+  --reader-text-muted: #51607a;
+  --reader-primary: #2f6fed;
+  --reader-primary-strong: #1d4ed8;
+  --reader-primary-contrast: #ffffff;
+  --reader-danger: #c0272d;
+  --reader-danger-text: #8a1c1c;
+  --reader-danger-surface: rgba(209, 52, 56, 0.1);
+  --reader-trust-text: #166534;
+  --reader-trust-surface: #f0fdf4;
+  --reader-trust-border: #bbf7d0;
+  --reader-focus: #1d4ed8;
+  --reader-radius-lg: 0.9rem;
+  --reader-radius-md: 0.6rem;
+  --reader-radius-sm: 0.4rem;
+  --reader-workspace-width: 46rem;
+
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --reader-bg: #0d1117;
+    --reader-surface: #161b22;
+    --reader-surface-muted: #1c232d;
+    --reader-border: rgba(255, 255, 255, 0.14);
+    --reader-border-strong: rgba(255, 255, 255, 0.3);
+    --reader-text: #e6edf3;
+    --reader-text-muted: #9aa7b8;
+    --reader-primary: #4f86f7;
+    --reader-primary-strong: #3b76f0;
+    --reader-primary-contrast: #ffffff;
+    --reader-danger: #f85149;
+    --reader-danger-text: #ffb3b8;
+    --reader-danger-surface: rgba(248, 81, 73, 0.15);
+    --reader-trust-text: #86efac;
+    --reader-trust-surface: #132a1e;
+    --reader-trust-border: rgba(134, 239, 172, 0.35);
+    --reader-focus: #6ea8fe;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--reader-text);
+  background: var(--reader-bg);
+}

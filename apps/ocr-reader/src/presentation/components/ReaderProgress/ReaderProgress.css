@@ -1,0 +1,88 @@
+.reader-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 1rem 1.25rem;
+  background: var(--reader-surface);
+  border: 1px solid var(--reader-border);
+  border-radius: var(--reader-radius-lg);
+}
+
+.reader-progress:focus-visible {
+  outline: 3px solid var(--reader-focus);
+  outline-offset: 2px;
+}
+
+.reader-progress__title {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.reader-progress__overall {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.reader-progress__bar {
+  position: relative;
+  flex: 1;
+  height: 0.75rem;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--reader-text) 12%, transparent);
+  border-radius: 999px;
+}
+
+.reader-progress__bar-fill {
+  height: 100%;
+  background: var(--reader-primary);
+  border-radius: inherit;
+  transition: width 200ms ease-out;
+}
+
+.reader-progress__bar-fill[data-phase='failed'] {
+  background: var(--reader-danger);
+}
+
+.reader-progress__percent {
+  min-width: 3.5rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.reader-progress__status {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.reader-progress__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.reader-progress__count--succeeded {
+  color: color-mix(in srgb, currentColor 70%, #1f883d);
+}
+
+.reader-progress__count--failed {
+  color: var(--reader-danger-text);
+}
+
+.reader-progress__file {
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.reader-progress__file-label {
+  color: var(--reader-text-muted);
+}
+
+.reader-progress__file-name[data-empty='true'] {
+  opacity: 0.5;
+}

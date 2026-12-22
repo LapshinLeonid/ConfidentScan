@@ -1,0 +1,17 @@
+{
+  "name": "@confidentscan/ocr-core",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tesseract": "./src/TesseractEngine.ts",
+    "./paddleocr": "./src/PaddleOcrEngine.ts",
+    "./tesseract-page-mapping": "./src/tesseractPageMapping.ts"
+  },
+  "dependencies": {
+    "@confidentscan/image-processing": "0.1.0",
+    "onnxruntime-web": "1.31.1",
+    "tesseract.js": "7.0.0"
+  }
+}

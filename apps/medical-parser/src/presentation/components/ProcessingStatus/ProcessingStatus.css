@@ -1,0 +1,87 @@
+.processing-status {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: min(100%, 32rem);
+  padding: 1rem 1.25rem;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 0.75rem;
+}
+
+.processing-status:focus-visible {
+  outline: 3px solid color-mix(in srgb, currentColor 70%, transparent);
+  outline-offset: 2px;
+}
+
+.processing-status__title {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.processing-status__overall {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.processing-status__bar {
+  position: relative;
+  flex: 1;
+  height: 0.75rem;
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 999px;
+}
+
+.processing-status__bar-fill {
+  height: 100%;
+  background: currentColor;
+  border-radius: inherit;
+  transition: width 200ms ease-out;
+}
+
+.processing-status__bar-fill[data-phase='failed'] {
+  background: color-mix(in srgb, crimson 70%, currentColor);
+}
+
+.processing-status__percent {
+  min-width: 3.5rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.processing-status__status {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.processing-status__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.processing-status__count--succeeded {
+  color: color-mix(in srgb, currentColor 85%, green);
+}
+
+.processing-status__count--failed {
+  color: color-mix(in srgb, currentColor 85%, crimson);
+}
+
+.processing-status__document {
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.processing-status__document-label {
+  opacity: 0.7;
+}
+
+.processing-status__document-name[data-empty='true'] {
+  opacity: 0.5;
+}

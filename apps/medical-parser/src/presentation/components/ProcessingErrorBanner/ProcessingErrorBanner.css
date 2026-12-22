@@ -1,0 +1,44 @@
+.processing-error-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: flex-start;
+  width: min(100%, 32rem);
+  padding: 1rem 1.25rem;
+  background: color-mix(in srgb, #d13438 12%, transparent);
+  border: 1px solid color-mix(in srgb, #d13438 45%, transparent);
+  border-radius: 0.75rem;
+}
+
+.processing-error-banner__message {
+  margin: 0;
+  font-size: 0.95rem;
+  color: #8a1c1c;
+  overflow-wrap: anywhere;
+}
+
+.processing-error-banner__message:focus-visible {
+  outline: 3px solid color-mix(in srgb, #d13438 70%, currentColor);
+  outline-offset: 2px;
+}
+
+.processing-error-banner__retry {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 0.5rem;
+}
+
+.processing-error-banner__retry:focus-visible {
+  outline: 3px solid color-mix(in srgb, currentColor 70%, transparent);
+  outline-offset: 2px;
+}
+
+.processing-error-banner__retry:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}

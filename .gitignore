@@ -1,0 +1,77 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Dependencies and build output
+node_modules
+dist
+dist-ssr
+dist-ocr-tooling
+coverage
+*.local
+
+# npm Workspaces (see apps/*, packages/*). The patterns above already match
+# at any depth, but the workspace locations are listed explicitly so nested
+# dependencies, build output and caches stay ignored as the layout grows.
+apps/*/node_modules/
+apps/*/dist/
+apps/*/dist-ssr/
+apps/*/coverage/
+apps/*/.cache/
+packages/*/node_modules/
+packages/*/dist/
+packages/*/dist-ssr/
+packages/*/coverage/
+packages/*/.cache/
+
+# Generated Tesseract.js assets (see scripts/sync-ocr-assets.mjs). They are
+# produced from the pinned npm packages before every dev/build run and must not
+# be committed: the language models and the WASM core are large binaries.
+apps/medical-parser/public/tessdata/
+apps/medical-parser/public/tesseract/
+
+# Generated PaddleOCR ONNX assets for the browser prototype (see
+# docs/paddleocr-onnx.md). They are produced by scripts/paddleocr-to-onnx and
+# copied into the application's public directory before dev/build; the models
+# are large binaries and must not be committed.
+apps/medical-parser/public/paddleocr/
+apps/ocr-reader/public/tessdata/
+apps/ocr-reader/public/tesseract/
+apps/ocr-reader/public/paddleocr/
+models/paddleocr/
+.cache/paddleocr/
+
+# Python bytecode from the PaddleOCR conversion script.
+__pycache__/
+*.pyc
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# TypeScript build info
+*.tsbuildinfo
+
+# Local deployment environment (server-specific, never committed). Each stack
+# has its own real `.env`; the `.example` files stay tracked.
+.env
+.env.ocr-reader
+
+# OCR regression test data. Real medical documents and the reference workbook
+# contain personal data and must never be committed; they live outside the
+# repository (see README, «Регрессионное тестирование OCR»).
+test-data/
+test-results/
+expected.xlsx
+actual-*.xlsx

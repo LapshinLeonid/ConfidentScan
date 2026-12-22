@@ -1,0 +1,72 @@
+# Эталонный конфиг системного Nginx на VDS (шаги `nginx` и `tls` провижининга).
+#
+# Это справочный пример, а не рабочий файл: скрипт подготовки рендерит такой
+# же server-блок из шаблона и кладёт его в
+# /etc/nginx/sites-available/confidentscan.conf. Значение `server_name` и адрес
+# upstream подставляются из параметров запуска (`--domain`, `--upstream`).
+#
+# Системный Nginx терминирует внешние запросы и проксирует их на контейнер
+# приложения, опубликованный только на loopback-адресе (127.0.0.1:8080). После
+# выпуска сертификата шаг `tls` добавляет TLS-server-блок, редирект HTTP→HTTPS
+# и заголовок HSTS. Пока действительного сертификата нет, рендерится только
+# HTTP-блок с ACME-локацией и проксированием.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name app.example.com;
+
+    # ACME HTTP-01: certbot кладёт файл проверки в webroot, который раздаёт
+    # Nginx. Префикс длиннее `/`, поэтому запросы проверки не уходят на
+    # upstream.
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+        default_type "text/plain";
+    }
+
+    # После выпуска сертификата весь остальной трафик уходит на HTTPS.
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name app.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/app.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/app.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # Не раскрываем версию Nginx в заголовке Server и на страницах ошибок.
+    server_tokens off;
+
+    # Базовые security-заголовки. Они выставляются всегда (`always`), в том
+    # числе на ответах с ошибочными статусами от upstream.
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    # HSTS добавляется только после успешной проверки HTTPS.
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+
+        # Корректно передаём исходный запрос на контейнер: хост и адрес
+        # клиента, а также схему и хост, которые видит браузер. Без этих
+        # заголовков приложение не сможет сформировать абсолютные ссылки и
+        # корректные редиректы.
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+    }
+}

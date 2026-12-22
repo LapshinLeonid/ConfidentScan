@@ -1,0 +1,70 @@
+# Version control
+.git
+.gitignore
+
+# Dependencies and build output
+node_modules
+dist
+dist-ssr
+coverage
+
+# npm Workspaces (see apps/*, packages/*): per-workspace dependencies and
+# build output must never enter the image build context.
+apps/*/node_modules
+apps/*/dist
+apps/*/dist-ssr
+apps/*/coverage
+apps/*/.cache
+packages/*/node_modules
+packages/*/dist
+packages/*/dist-ssr
+packages/*/coverage
+packages/*/.cache
+
+# Generated OCR resources under the application workspace. They are produced
+# from the pinned npm packages and the prepared `models/` assets by
+# `npm run sync:ocr` while the image is built, so a stale local copy must never
+# enter the build context. The prepared `models/paddleocr/` assets are
+# deliberately not ignored: the build needs them and the `paddleocr-models` CI
+# cube prepares them directly in the context.
+apps/medical-parser/public/tessdata
+apps/medical-parser/public/tesseract
+apps/medical-parser/public/paddleocr
+apps/ocr-reader/public/tessdata
+apps/ocr-reader/public/tesseract
+apps/ocr-reader/public/paddleocr
+
+# PaddleOCR download cache. The verified models in models/paddleocr/ are
+# required for a production build, but the downloaded artifacts cached by
+# scripts/paddleocr-to-onnx/convert.py are not part of the build context.
+.cache
+
+# Tests
+tests
+
+# OCR regression test data. Medical documents and the reference workbook must
+# never enter the image, even if a dataset is placed inside the build context.
+test-data
+test-results
+expected.xlsx
+actual-*.xlsx
+
+# Diagnostic and provisioning artifacts published by the CI workflows. They
+# carry run diagnostics and server reports, not image build inputs.
+ocr-dump-artifacts
+provision-report
+
+# Local artifacts and editor files
+*.log
+npm-debug.log*
+*.local
+*.tsbuildinfo
+.DS_Store
+.vscode
+.idea
+
+# Documentation is not needed to build the bundle
+concept.md
+ci_concept.md
+README.md
+apps/medical-parser/src/README.md

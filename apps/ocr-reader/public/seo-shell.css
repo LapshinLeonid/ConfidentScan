@@ -1,0 +1,281 @@
+/* Static SEO shell of the OCR Reader.
+   This stylesheet is loaded from `public/` and is therefore always present,
+   even before the React bundle runs or when JavaScript is disabled. It only
+   styles the static header, the informational blocks and the `noscript`
+   notice, and reuses the workspace palette tokens defined by the application
+   (`apps/ocr-reader/src/app/styles/index.css`) with literal fallbacks so the
+   shell stays readable on its own. */
+
+.seo-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: center;
+  max-width: var(--reader-workspace-width, 46rem);
+  padding: 2rem 1rem 0.5rem;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.seo-header__brand {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--reader-primary, #2f6fed);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.seo-header__title {
+  margin: 0;
+  font-size: clamp(1.75rem, 4vw, 2.4rem);
+  line-height: 1.2;
+  color: var(--reader-text, #101828);
+}
+
+.seo-header__subtitle {
+  max-width: 38rem;
+  margin: 0;
+  font-size: 1rem;
+  color: var(--reader-text-muted, #51607a);
+}
+
+/* Compact confidentiality notice placed before the file picker. It uses the
+   calm green accent for local processing and is deliberately styled as an
+   informational panel, never as a button or a warning. */
+.seo-trust {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-width: 38rem;
+  padding: 0.75rem 1rem;
+  margin-top: 0.5rem;
+  text-align: left;
+  background: var(--reader-trust-surface, #f0fdf4);
+  border: 1px solid var(--reader-trust-border, #bbf7d0);
+  border-radius: var(--reader-radius-md, 0.6rem);
+}
+
+.seo-trust__title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--reader-trust-text, #166534);
+}
+
+.seo-trust__text {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--reader-text, #101828);
+}
+
+.seo-trust__link {
+  align-self: flex-start;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--reader-trust-text, #166534);
+  text-decoration: underline;
+}
+
+.seo-trust__link:focus-visible {
+  border-radius: 0.2rem;
+  outline: 2px solid var(--reader-focus, #1d4ed8);
+  outline-offset: 2px;
+}
+
+.seo-info {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 1rem;
+  max-width: var(--reader-workspace-width, 46rem);
+  padding: 1rem 1rem 2rem;
+  margin: 0 auto;
+}
+
+/* Full-width explanatory sections span every column of the info grid. */
+.seo-info__block--wide {
+  grid-column: 1 / -1;
+}
+
+.seo-info__block {
+  padding: 1.25rem;
+  background: var(--reader-surface, #ffffff);
+  border: 1px solid var(--reader-border, rgba(15, 23, 42, 0.14));
+  border-radius: var(--reader-radius-lg, 0.9rem);
+}
+
+.seo-info__title {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+  color: var(--reader-text, #101828);
+}
+
+.seo-info__text {
+  margin: 0;
+  color: var(--reader-text-muted, #51607a);
+}
+
+.seo-info__list {
+  padding-left: 1.1rem;
+  margin: 0;
+  color: var(--reader-text-muted, #51607a);
+}
+
+.seo-info__list li {
+  margin-bottom: 0.25rem;
+}
+
+/* Static, JavaScript-free privacy diagram: one resource-download arrow from
+   the server to the browser and a left-to-right pipeline inside the browser
+   boundary. Decorative arrows are hidden from assistive technologies. */
+.seo-diagram {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  font-size: 0.95rem;
+}
+
+.seo-diagram__server {
+  padding: 0.6rem 0.85rem;
+  margin: 0;
+  text-align: center;
+  background: var(--reader-surface-muted, #f4f6fa);
+  border: 1px solid var(--reader-border, rgba(15, 23, 42, 0.14));
+  border-radius: var(--reader-radius-sm, 0.4rem);
+}
+
+.seo-diagram__server-label {
+  display: block;
+  font-weight: 600;
+  color: var(--reader-text, #101828);
+}
+
+.seo-diagram__server-note {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--reader-text-muted, #51607a);
+}
+
+.seo-diagram__flow {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--reader-text-muted, #51607a);
+  text-align: center;
+}
+
+.seo-diagram__arrow {
+  display: block;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.seo-diagram__browser {
+  padding: 0.75rem;
+  border: 2px dashed var(--reader-primary, #2f6fed);
+  border-radius: var(--reader-radius-md, 0.6rem);
+}
+
+.seo-diagram__browser-label {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+  color: var(--reader-primary, #2f6fed);
+  text-align: center;
+}
+
+.seo-diagram__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+}
+
+.seo-diagram__step {
+  padding: 0.35rem 0.7rem;
+  background: var(--reader-surface-muted, #f4f6fa);
+  border-radius: var(--reader-radius-sm, 0.4rem);
+}
+
+.seo-diagram__steps .seo-diagram__arrow {
+  font-size: 1rem;
+}
+
+.seo-diagram__note {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+  color: var(--reader-text-muted, #51607a);
+  text-align: center;
+}
+
+.seo-privacy__notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.seo-privacy__note {
+  padding: 0.85rem 1rem;
+  background: var(--reader-surface-muted, #f4f6fa);
+  border-radius: var(--reader-radius-sm, 0.4rem);
+}
+
+.seo-privacy__note-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+  color: var(--reader-text, #101828);
+}
+
+/* Example scenarios: two columns on wide screens, one on narrow screens. */
+.seo-scenarios {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  padding: 0;
+  margin: 0.75rem 0 0;
+  list-style: none;
+}
+
+.seo-scenarios__item {
+  padding: 0.85rem 1rem;
+  background: var(--reader-surface-muted, #f4f6fa);
+  border-radius: var(--reader-radius-sm, 0.4rem);
+}
+
+.seo-scenarios__title {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+  color: var(--reader-text, #101828);
+}
+
+.seo-scenarios__text {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--reader-text-muted, #51607a);
+}
+
+@media (max-width: 30rem) {
+  .seo-diagram__steps {
+    flex-direction: column;
+  }
+
+  .seo-diagram__steps .seo-diagram__arrow {
+    transform: rotate(90deg);
+  }
+
+  .seo-scenarios {
+    grid-template-columns: 1fr;
+  }
+}
+
+.seo-noscript {
+  max-width: var(--reader-workspace-width, 46rem);
+  padding: 0.75rem 1rem;
+  margin: 0 auto 2rem;
+  color: var(--reader-danger-text, #8a1c1c);
+  text-align: center;
+  background: var(--reader-danger-surface, rgba(209, 52, 56, 0.1));
+  border-radius: var(--reader-radius-md, 0.6rem);
+}

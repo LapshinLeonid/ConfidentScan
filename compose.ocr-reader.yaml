@@ -1,0 +1,42 @@
+# Docker Compose file for the OCR Reader VDS deployment.
+#
+# This is the second, independent stack that runs on the same host as the
+# Medical Parser. It has its own registry image, Compose project name,
+# container name and loopback port, and it deliberately shares no volume or
+# network with the other application, so the two stacks stay isolated.
+#
+# The running version is always an explicit tag from the registry; the
+# `latest` tag must never be deployed. IMAGE_NAME and IMAGE_TAG are read from
+# the `.env` file placed next to this file on the server (see
+# `.env.ocr-reader.example`). When IMAGE_NAME is not set explicitly, it is
+# derived from REGISTRY_ID, the Container Registry ID. The `${...:?}` form
+# makes `docker compose` abort with the message below when IMAGE_TAG is unset
+# or empty, so a deployment can never silently fall back to another version.
+
+name: ocr-reader
+
+services:
+  web:
+    image: '${IMAGE_NAME:-cr.yandex/${REGISTRY_ID:-crpkcqhgeamudki4i7cc}/ocr-reader}:${IMAGE_TAG:?IMAGE_TAG is required: set it in .env to a release tag or sha-<short-sha>; the latest tag must not be used for deploys}'
+    container_name: ocr-reader-web
+    restart: unless-stopped
+    # Published on loopback only. TLS termination and public exposure are
+    # handled by the system Nginx in front of the container.
+    ports:
+      - '127.0.0.1:8081:80'
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1/healthz']
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 256M
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'

@@ -1,0 +1,9 @@
+dist
+dist-ssr
+coverage
+node_modules
+package-lock.json
+*.tsbuildinfo
+concept.md
+ci_concept.md
+*.sh

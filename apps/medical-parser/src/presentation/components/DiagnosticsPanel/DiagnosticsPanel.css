@@ -1,0 +1,74 @@
+.diagnostics-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-start;
+  width: min(100%, 32rem);
+  padding: 1rem 1.25rem;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 0.75rem;
+}
+
+.diagnostics-panel__title {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.diagnostics-panel__download {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 0.5rem;
+}
+
+.diagnostics-panel__download:focus-visible {
+  outline: 3px solid color-mix(in srgb, currentColor 70%, transparent);
+  outline-offset: 2px;
+}
+
+.diagnostics-panel__download:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.diagnostics-panel__hint {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.diagnostics-panel__hint[data-empty='true'] {
+  opacity: 0.7;
+}
+
+.diagnostics-panel__error {
+  margin: 0;
+  font-size: 0.9rem;
+  color: color-mix(in srgb, crimson 70%, currentColor);
+}
+
+.diagnostics-panel__pipeline {
+  width: 100%;
+  padding-top: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.diagnostics-panel__pipeline-title {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.diagnostics-panel__models,
+.diagnostics-panel__stages {
+  margin: 0 0 0.5rem;
+  padding-left: 1.25rem;
+  font-size: 0.9rem;
+}
+
+.diagnostics-panel__dictionary,
+.diagnostics-panel__warning {
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+}

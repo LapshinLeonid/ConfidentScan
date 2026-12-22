@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Allow: /assets/
+Allow: /tessdata/
+Allow: /tesseract/
+Allow: /paddleocr/
+
+Sitemap: https://confidentscan.ru/sitemap.xml

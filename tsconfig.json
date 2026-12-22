@@ -1,0 +1,38 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": ["./apps/medical-parser/src/*"]
+    },
+
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true
+  },
+  "include": [
+    "apps/medical-parser/src",
+    "apps/medical-parser/scripts",
+    "apps/ocr-reader/src",
+    "packages/image-processing/src",
+    "packages/image-processing/tests",
+    "packages/ocr-core/src",
+    "packages/ocr-core/tests",
+    "packages/text-layout/src",
+    "packages/text-layout/tests",
+    "tests",
+    "scripts"
+  ]
+}

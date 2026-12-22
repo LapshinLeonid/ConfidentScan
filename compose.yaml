@@ -1,0 +1,35 @@
+# Docker Compose file for the VDS deployment.
+#
+# The running version is always an explicit tag from the registry; the
+# `latest` tag must never be deployed. IMAGE_NAME and IMAGE_TAG are read from
+# the `.env` file placed next to this file on the server (see `.env.example`).
+# When IMAGE_NAME is not set explicitly, it is derived from REGISTRY_ID, the
+# Container Registry ID. The `${...:?}` form makes `docker compose` abort with
+# the message below when IMAGE_TAG is unset or empty, so a deployment can never
+# silently fall back to another version.
+
+services:
+  web:
+    image: '${IMAGE_NAME:-cr.yandex/${REGISTRY_ID:-crpkcqhgeamudki4i7cc}/confidentscan-ocr}:${IMAGE_TAG:?IMAGE_TAG is required: set it in .env to a release tag or sha-<short-sha>; the latest tag must not be used for deploys}'
+    container_name: ocr-web
+    restart: unless-stopped
+    # Published on loopback only. TLS termination and public exposure are
+    # handled by the system Nginx in front of the container.
+    ports:
+      - '127.0.0.1:8080:80'
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1/healthz']
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 256M
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
