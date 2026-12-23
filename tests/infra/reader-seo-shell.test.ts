@@ -21,6 +21,7 @@ const DESCRIPTION =
   'Распознавайте русский и английский текст в браузере ' +
   'без отправки изображений и результата на сервер.'
 const CANONICAL = 'https://confidentscan.ru/'
+const SOURCE_REPO = 'https://github.com/LapshinLeonid/ConfidentScan'
 
 /** Read a UTF-8 file from the Reader `public/` directory. */
 const readPublic = (name: string): string =>
@@ -95,11 +96,35 @@ describe('OCR Reader static SEO shell', () => {
     expect(indexHtml).not.toContain('href="data:,')
     expect(indexHtml).not.toMatch(/<script[^>]+src="https?:/i)
     expect(indexHtml).not.toMatch(/cdn\.|unpkg\.|cdnjs\.|fonts\.googleapis\.com/i)
-    // The only absolute URLs allowed are the canonical/Open Graph ones.
-    const externalUrls = [...indexHtml.matchAll(/https?:\/\/[^"' >]+/g)].map((match) => match[0])
+    // Absolute URLs are limited to the canonical/Open Graph ones plus the
+    // source repository link; the example text may append sentence punctuation.
+    const externalUrls = [...indexHtml.matchAll(/https?:\/\/[^"' >]+/g)].map((match) =>
+      match[0].replace(/[.,;:»)]+$/, ''),
+    )
     for (const url of externalUrls) {
-      expect(url.startsWith('https://confidentscan.ru/')).toBe(true)
+      const allowed = url.startsWith('https://confidentscan.ru/') || url === SOURCE_REPO
+      expect(allowed, `unexpected external URL: ${url}`).toBe(true)
     }
+  })
+
+  it('links the source repository from the privacy blocks', () => {
+    // Every repository link opens the public source in a new, safe tab.
+    const repoAnchors = [...indexHtml.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>/gi)].filter(
+      (match) => match[1] === SOURCE_REPO,
+    )
+    expect(repoAnchors).toHaveLength(2)
+    for (const [anchor] of repoAnchors) {
+      expect(anchor).toContain('target="_blank"')
+      expect(anchor).toContain('rel="noopener noreferrer"')
+    }
+
+    // The in-page anchor keeps pointing at the privacy explanation.
+    expect(indexHtml).toContain('href="#privacy-processing"')
+
+    // The example request is plain selectable text and keeps the full URL.
+    const example = indexHtml.match(/<p class="seo-privacy__example">([\s\S]*?)<\/p>/)?.[1]
+    expect(example).toBeDefined()
+    expect(example).toContain(`${SOURCE_REPO}.`)
   })
 
   it('ships the local crawl files and favicon in the public directory', () => {

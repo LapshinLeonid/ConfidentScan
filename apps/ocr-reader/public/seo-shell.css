@@ -69,8 +69,15 @@
   color: var(--reader-text, #101828);
 }
 
+.seo-trust__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  align-items: center;
+  margin: 0;
+}
+
 .seo-trust__link {
-  align-self: flex-start;
   font-size: 0.9rem;
   font-weight: 600;
   color: var(--reader-trust-text, #166534);
@@ -228,6 +235,40 @@
   color: var(--reader-text, #101828);
 }
 
+.seo-privacy__verify {
+  margin-top: 1rem;
+}
+
+.seo-privacy__link {
+  color: var(--reader-primary, #2f6fed);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.seo-privacy__link:focus-visible {
+  border-radius: 0.2rem;
+  outline: 2px solid var(--reader-focus, #1d4ed8);
+  outline-offset: 2px;
+}
+
+.seo-privacy__example-title {
+  margin: 0.85rem 0 0.35rem;
+  font-size: 0.95rem;
+  color: var(--reader-text, #101828);
+}
+
+/* Plain, selectable text block. The long repository URL wraps with
+   `overflow-wrap` only, so copying the whole example still yields the full,
+   unbroken link. */
+.seo-privacy__example {
+  padding: 0.85rem 1rem;
+  margin: 0 0 0.85rem;
+  color: var(--reader-text-muted, #51607a);
+  overflow-wrap: anywhere;
+  background: var(--reader-surface-muted, #f4f6fa);
+  border-radius: var(--reader-radius-sm, 0.4rem);
+}
+
 /* Example scenarios: two columns on wide screens, one on narrow screens. */
 .seo-scenarios {
   display: grid;
@@ -278,4 +319,17 @@
   text-align: center;
   background: var(--reader-danger-surface, rgba(209, 52, 56, 0.1));
   border-radius: var(--reader-radius-md, 0.6rem);
+}
+
+/* Visually hidden text that stays available to assistive technologies. */
+.seo-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  white-space: nowrap;
+  border: 0;
+  clip-path: inset(50%);
 }

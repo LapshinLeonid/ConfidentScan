@@ -38,7 +38,18 @@
           Распознавание выполняется непосредственно в вашем браузере. Изображения и распознанный
           текст не отправляются на сервер.
         </p>
-        <a class="seo-trust__link" href="#privacy-processing">Как это работает</a>
+        <p class="seo-trust__links">
+          <a class="seo-trust__link" href="#privacy-processing">Как это работает</a>
+          <a
+            class="seo-trust__link"
+            href="https://github.com/LapshinLeonid/ConfidentScan"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Исходный код на GitHub<span class="seo-visually-hidden">
+              (открывается в новой вкладке)</span
+            ></a
+          >
+        </p>
       </aside>
     </header>
     <div id="root"></div>
@@ -87,6 +98,39 @@
               устройства.
             </p>
           </div>
+        </div>
+        <div class="seo-privacy__verify">
+          <h3 class="seo-privacy__note-title">
+            Как проверить, отправляются ли изображения на сервер
+          </h3>
+          <p class="seo-info__text">
+            Изучите
+            <a
+              class="seo-privacy__link"
+              href="https://github.com/LapshinLeonid/ConfidentScan"
+              target="_blank"
+              rel="noopener noreferrer"
+              >исходный код ConfidentScan на GitHub<span class="seo-visually-hidden">
+                (открывается в новой вкладке)</span
+              ></a
+            >
+            самостоятельно или передайте ссылку ИИ-агенту. Для проверки кода достаточно ссылки.
+            Прикладывать изображения или распознанный текст не нужно.
+          </p>
+          <p class="seo-privacy__example-title"><strong>Пример запроса к ИИ-агенту</strong></p>
+          <p class="seo-privacy__example">
+            «Изучи https://github.com/LapshinLeonid/ConfidentScan. Проследи, как веб-приложение OCR
+            Reader обрабатывает изображение от выбора файла до получения текста и экспорта в Excel.
+            Отправляются ли изображение, его содержимое или распознанный текст на сервер? Какие
+            ресурсы браузер загружает для распознавания? Приведи ссылки на код и укажи, что не
+            удалось проверить».
+          </p>
+          <p class="seo-info__text">
+            Чтобы проверить работу сайта в своём браузере, откройте вкладку «Сеть» (Network) в
+            инструментах разработчика и распознайте тестовое изображение без личных данных.
+            Посмотрите, какие данные браузер отправляет в запросах. Загрузка моделей распознавания
+            сама по себе не означает отправку изображения.
+          </p>
         </div>
       </div>
       <div class="seo-info__block seo-info__block--wide">
